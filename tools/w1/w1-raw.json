@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-23T14:53:59.332Z",
+  "generated_at": "2026-11-30T15:43:07.946Z",
   "tool": "gates-probe",
   "discovery": {
     "sources": [
@@ -15,20 +15,8 @@
       }
     ],
     "total_listed": 150,
-    "distinct_origins": 56,
+    "distinct_origins": 73,
     "sellers": [
-      {
-        "origin": "https://api.onesource.io",
-        "resourceCount": 27,
-        "sampleResource": "https://api.onesource.io/api/chain/erc20-balance",
-        "facilitators": []
-      },
-      {
-        "origin": "https://api.aisa.one",
-        "resourceCount": 22,
-        "sampleResource": "https://api.aisa.one/apis/v2/agentmail/drafts/{draft_id}",
-        "facilitators": []
-      },
       {
         "origin": "https://agentres.dev",
         "resourceCount": 19,
@@ -36,8 +24,26 @@
         "facilitators": []
       },
       {
+        "origin": "https://api.onesource.io",
+        "resourceCount": 15,
+        "sampleResource": "https://api.onesource.io/api/chain/erc20-balance",
+        "facilitators": []
+      },
+      {
+        "origin": "https://agents.allium.so",
+        "resourceCount": 12,
+        "sampleResource": "https://agents.allium.so/api/v1/developer/prices",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.aisa.one",
+        "resourceCount": 10,
+        "sampleResource": "https://api.aisa.one/apis/v2/agentmail/drafts/{draft_id}",
+        "facilitators": []
+      },
+      {
         "origin": "https://www.api-xpay.com",
-        "resourceCount": 11,
+        "resourceCount": 9,
         "sampleResource": "https://www.api-xpay.com/x402/quote",
         "facilitators": []
       },
@@ -49,26 +55,20 @@
       },
       {
         "origin": "https://agent.pocket.network",
-        "resourceCount": 3,
+        "resourceCount": 4,
         "sampleResource": "https://agent.pocket.network/v1/agentsearch-web-search-v1",
         "facilitators": []
       },
       {
-        "origin": "https://api.bitrefill.com",
-        "resourceCount": 3,
-        "sampleResource": "https://api.bitrefill.com/x402/gift-cards/search",
-        "facilitators": []
-      },
-      {
         "origin": "https://x402.asterpay.io",
-        "resourceCount": 3,
+        "resourceCount": 4,
         "sampleResource": "https://x402.asterpay.io/v1/agent/deep-analysis/:address",
         "facilitators": []
       },
       {
-        "origin": "https://api.clawfetch.ai",
+        "origin": "https://api.bitrefill.com",
         "resourceCount": 2,
-        "sampleResource": "https://api.clawfetch.ai/fetch",
+        "sampleResource": "https://api.bitrefill.com/x402/gift-cards/search",
         "facilitators": []
       },
       {
@@ -96,39 +96,33 @@
         "facilitators": []
       },
       {
-        "origin": "https://rubric-protocol.com",
-        "resourceCount": 2,
-        "sampleResource": "https://rubric-protocol.com/v1/x402/hedera-facts/exchange-rate",
-        "facilitators": []
-      },
-      {
-        "origin": "https://search.cyberwarex.com",
-        "resourceCount": 2,
-        "sampleResource": "https://search.cyberwarex.com/search",
-        "facilitators": []
-      },
-      {
-        "origin": "https://stableenrich.dev",
-        "resourceCount": 2,
-        "sampleResource": "https://stableenrich.dev/api/fullenrich/people-search",
-        "facilitators": []
-      },
-      {
-        "origin": "https://vibesprings.net",
-        "resourceCount": 2,
-        "sampleResource": "https://vibesprings.net/api/price/btc-usd",
-        "facilitators": []
-      },
-      {
         "origin": "https://win.oneshotagent.com",
         "resourceCount": 2,
         "sampleResource": "https://win.oneshotagent.com/v1/tools/search",
         "facilitators": []
       },
       {
+        "origin": "https://x402.clashofcoins.com",
+        "resourceCount": 2,
+        "sampleResource": "https://x402.clashofcoins.com/shop/x402/buy",
+        "facilitators": []
+      },
+      {
+        "origin": "https://x402.telnyx.com",
+        "resourceCount": 2,
+        "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
+        "facilitators": []
+      },
+      {
         "origin": "https://2captcha.x402.paysponge.com",
         "resourceCount": 1,
         "sampleResource": "https://2captcha.x402.paysponge.com/createTask",
+        "facilitators": []
+      },
+      {
+        "origin": "https://7mavs5vu7ggbhtxvbavdgs26qa0cbawg.lambda-url.us-east-1.on.aws",
+        "resourceCount": 1,
+        "sampleResource": "https://7mavs5vu7ggbhtxvbavdgs26qa0cbawg.lambda-url.us-east-1.on.aws/paid/interest-rates",
         "facilitators": []
       },
       {
@@ -141,6 +135,12 @@
         "origin": "https://africa.lonestaroracle.xyz",
         "resourceCount": 1,
         "sampleResource": "https://africa.lonestaroracle.xyz/pulse",
+        "facilitators": []
+      },
+      {
+        "origin": "https://agent.massive.com",
+        "resourceCount": 1,
+        "sampleResource": "https://agent.massive.com/v2/reference/news",
         "facilitators": []
       },
       {
@@ -162,6 +162,12 @@
         "facilitators": []
       },
       {
+        "origin": "https://api-onchain.optimai.network",
+        "resourceCount": 1,
+        "sampleResource": "https://api-onchain.optimai.network/external/v1/x402/search",
+        "facilitators": []
+      },
+      {
         "origin": "https://api.402rates.com",
         "resourceCount": 1,
         "sampleResource": "https://api.402rates.com/v1/ping",
@@ -180,6 +186,12 @@
         "facilitators": []
       },
       {
+        "origin": "https://api.clawfetch.ai",
+        "resourceCount": 1,
+        "sampleResource": "https://api.clawfetch.ai/fetch",
+        "facilitators": []
+      },
+      {
         "origin": "https://api.flashpoint.ai",
         "resourceCount": 1,
         "sampleResource": "https://api.flashpoint.ai/mcp",
@@ -192,15 +204,51 @@
         "facilitators": []
       },
       {
+        "origin": "https://api.kadec0.xyz",
+        "resourceCount": 1,
+        "sampleResource": "https://api.kadec0.xyz/v1/token-price",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.opencheap.si",
+        "resourceCount": 1,
+        "sampleResource": "https://api.opencheap.si/v1/chat/completions",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.stablecoingateways.com",
+        "resourceCount": 1,
+        "sampleResource": "https://api.stablecoingateways.com/v1/fx/rates",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.zkrobotics.fr",
+        "resourceCount": 1,
+        "sampleResource": "https://api.zkrobotics.fr/x402/weather/forecast",
+        "facilitators": []
+      },
+      {
         "origin": "https://ax1-new.vercel.app",
         "resourceCount": 1,
         "sampleResource": "https://ax1-new.vercel.app/api/dashboard/q-verdict/resource",
         "facilitators": []
       },
       {
+        "origin": "https://brasil-dados-api.onrender.com",
+        "resourceCount": 1,
+        "sampleResource": "https://brasil-dados-api.onrender.com/cambio",
+        "facilitators": []
+      },
+      {
         "origin": "https://cheaptokens.ai",
         "resourceCount": 1,
         "sampleResource": "https://cheaptokens.ai/api/buy",
+        "facilitators": []
+      },
+      {
+        "origin": "https://coingecko.use.x402atlas.com",
+        "resourceCount": 1,
+        "sampleResource": "https://coingecko.use.x402atlas.com/price",
         "facilitators": []
       },
       {
@@ -222,6 +270,12 @@
         "facilitators": []
       },
       {
+        "origin": "https://gas.apitoll.cloud",
+        "resourceCount": 1,
+        "sampleResource": "https://gas.apitoll.cloud/v1/base/gas",
+        "facilitators": []
+      },
+      {
         "origin": "https://glim.sh",
         "resourceCount": 1,
         "sampleResource": "https://glim.sh/api/v1/twitter/search",
@@ -240,9 +294,9 @@
         "facilitators": []
       },
       {
-        "origin": "https://hypernatt.com",
+        "origin": "https://kushbitx.com",
         "resourceCount": 1,
-        "sampleResource": "https://hypernatt.com/api/m2m/liq-radar",
+        "sampleResource": "https://kushbitx.com/api/agentproof-quick-check",
         "facilitators": []
       },
       {
@@ -258,15 +312,39 @@
         "facilitators": []
       },
       {
+        "origin": "https://paid-md.hihat.workers.dev",
+        "resourceCount": 1,
+        "sampleResource": "https://paid-md.hihat.workers.dev/md",
+        "facilitators": []
+      },
+      {
+        "origin": "https://pool.linkrra.com",
+        "resourceCount": 1,
+        "sampleResource": "https://pool.linkrra.com/api/billing/x402/chat/completions",
+        "facilitators": []
+      },
+      {
         "origin": "https://pro-api.coingecko.com",
         "resourceCount": 1,
         "sampleResource": "https://pro-api.coingecko.com/api/v3/x402/onchain/search/pools",
         "facilitators": []
       },
       {
-        "origin": "https://quartermaster.surewhynot.app",
+        "origin": "https://proxy.aproxpay.com",
         "resourceCount": 1,
-        "sampleResource": "https://quartermaster.surewhynot.app/v1/gas",
+        "sampleResource": "https://proxy.aproxpay.com/v1/session",
+        "facilitators": []
+      },
+      {
+        "origin": "https://readx.sh",
+        "resourceCount": 1,
+        "sampleResource": "https://readx.sh/api/search/tweets",
+        "facilitators": []
+      },
+      {
+        "origin": "https://rubric-protocol.com",
+        "resourceCount": 1,
+        "sampleResource": "https://rubric-protocol.com/v1/x402/hedera-facts/exchange-rate",
         "facilitators": []
       },
       {
@@ -276,9 +354,21 @@
         "facilitators": []
       },
       {
+        "origin": "https://search.cyberwarex.com",
+        "resourceCount": 1,
+        "sampleResource": "https://search.cyberwarex.com/search",
+        "facilitators": []
+      },
+      {
         "origin": "https://skycast.clawca.sh",
         "resourceCount": 1,
         "sampleResource": "https://skycast.clawca.sh/weather",
+        "facilitators": []
+      },
+      {
+        "origin": "https://stableenrich.dev",
+        "resourceCount": 1,
+        "sampleResource": "https://stableenrich.dev/api/fullenrich/people-search",
         "facilitators": []
       },
       {
@@ -294,15 +384,15 @@
         "facilitators": []
       },
       {
-        "origin": "https://tolca.tonbot.ca",
-        "resourceCount": 1,
-        "sampleResource": "https://tolca.tonbot.ca/v1/web-search",
-        "facilitators": []
-      },
-      {
         "origin": "https://twitter.use.x402atlas.com",
         "resourceCount": 1,
         "sampleResource": "https://twitter.use.x402atlas.com/search",
+        "facilitators": []
+      },
+      {
+        "origin": "https://vibesprings.net",
+        "resourceCount": 1,
+        "sampleResource": "https://vibesprings.net/api/price/btc-usd",
         "facilitators": []
       },
       {
@@ -330,21 +420,33 @@
         "facilitators": []
       },
       {
-        "origin": "https://x402.clashofcoins.com",
+        "origin": "https://x402-seller-pmlm.onrender.com",
         "resourceCount": 1,
-        "sampleResource": "https://x402.clashofcoins.com/x402/cheap-health",
+        "sampleResource": "https://x402-seller-pmlm.onrender.com/price",
+        "facilitators": []
+      },
+      {
+        "origin": "https://x402.botsmith.dev",
+        "resourceCount": 1,
+        "sampleResource": "https://x402.botsmith.dev/x/search",
+        "facilitators": []
+      },
+      {
+        "origin": "https://x402.klimalabs.com",
+        "resourceCount": 1,
+        "sampleResource": "https://x402.klimalabs.com/api/catalog",
+        "facilitators": []
+      },
+      {
+        "origin": "https://x402.ottoai.services",
+        "resourceCount": 1,
+        "sampleResource": "https://x402.ottoai.services/crypto-news",
         "facilitators": []
       },
       {
         "origin": "https://x402.tbs-digital.com",
         "resourceCount": 1,
         "sampleResource": "https://x402.tbs-digital.com/weather/current",
-        "facilitators": []
-      },
-      {
-        "origin": "https://x402.telnyx.com",
-        "resourceCount": 1,
-        "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
         "facilitators": []
       },
       {
@@ -982,30 +1084,30 @@
         "surfaces": {
           "ledger": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "attestation-ledger",
             "responded": true
           },
           "keyring": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "attestation-ledger",
             "responded": true
           },
           "receiptKey": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "signed-receipt",
             "responded": true
           },
           "facilitatorSupported": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "settlement-only",
             "responded": true
           },
           "facilitatorHealth": {
-            "present": true,
+            "present": false,
             "status": 200,
             "kind": "settlement-only",
             "responded": true
@@ -1060,9 +1162,35 @@
     ]
   },
   "seller": {
-    "origins_scanned": 56,
-    "reachable": 56,
+    "origins_scanned": 73,
+    "reachable": 73,
     "results": [
+      {
+        "origin": "https://agentres.dev",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
       {
         "origin": "https://api.onesource.io",
         "posture": "no-evidence",
@@ -1090,25 +1218,25 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://api.aisa.one",
+        "origin": "https://agents.allium.so",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
           "ledger": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "attestation-ledger",
             "responded": true
           },
           "keyring": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "attestation-ledger",
             "responded": true
           },
           "receiptKey": {
             "present": false,
-            "status": 404,
+            "status": 200,
             "kind": "signed-receipt",
             "responded": true
           }
@@ -1116,7 +1244,7 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://agentres.dev",
+        "origin": "https://api.aisa.one",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -1220,32 +1348,6 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://api.bitrefill.com",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 401,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 401,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
         "origin": "https://x402.asterpay.io",
         "posture": "no-evidence",
         "reachable": true,
@@ -1272,19 +1374,19 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://api.clawfetch.ai",
+        "origin": "https://api.bitrefill.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
           "ledger": {
             "present": false,
-            "status": 404,
+            "status": 401,
             "kind": "attestation-ledger",
             "responded": true
           },
           "keyring": {
             "present": false,
-            "status": 404,
+            "status": 401,
             "kind": "attestation-ledger",
             "responded": true
           },
@@ -1402,110 +1504,6 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://rubric-protocol.com",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
-        "origin": "https://search.cyberwarex.com",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
-        "origin": "https://stableenrich.dev",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
-        "origin": "https://vibesprings.net",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
         "origin": "https://win.oneshotagent.com",
         "posture": "no-evidence",
         "reachable": true,
@@ -1532,7 +1530,85 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://x402.clashofcoins.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://x402.telnyx.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://2captcha.x402.paysponge.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://7mavs5vu7ggbhtxvbavdgs26qa0cbawg.lambda-url.us-east-1.on.aws",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -1585,6 +1661,32 @@
       },
       {
         "origin": "https://africa.lonestaroracle.xyz",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://agent.massive.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -1688,6 +1790,32 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://api-onchain.optimai.network",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://api.402rates.com",
         "posture": "no-evidence",
         "reachable": true,
@@ -1766,6 +1894,32 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://api.clawfetch.ai",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://api.flashpoint.ai",
         "posture": "no-evidence",
         "reachable": true,
@@ -1818,6 +1972,110 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://api.kadec0.xyz",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://api.opencheap.si",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 401,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 401,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 401,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://api.stablecoingateways.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://api.zkrobotics.fr",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://ax1-new.vercel.app",
         "posture": "no-evidence",
         "reachable": true,
@@ -1844,7 +2102,59 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://brasil-dados-api.onrender.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://cheaptokens.ai",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://coingecko.use.x402atlas.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -1948,6 +2258,32 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://gas.apitoll.cloud",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://glim.sh",
         "posture": "no-evidence",
         "reachable": true,
@@ -2026,7 +2362,7 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://hypernatt.com",
+        "origin": "https://kushbitx.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -2104,6 +2440,58 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://paid-md.hihat.workers.dev",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://pool.linkrra.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 401,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://pro-api.coingecko.com",
         "posture": "no-evidence",
         "reachable": true,
@@ -2130,7 +2518,59 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://quartermaster.surewhynot.app",
+        "origin": "https://proxy.aproxpay.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://readx.sh",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://rubric-protocol.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -2182,15 +2622,67 @@
         "evidenceOnly": true
       },
       {
+        "origin": "https://search.cyberwarex.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
         "origin": "https://skycast.clawca.sh",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
           "ledger": {
             "present": false,
-            "status": 0,
+            "status": 404,
             "kind": "attestation-ledger",
-            "responded": false
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://stableenrich.dev",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
           },
           "keyring": {
             "present": false,
@@ -2260,7 +2752,7 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://tolca.tonbot.ca",
+        "origin": "https://twitter.use.x402atlas.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -2286,7 +2778,7 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://twitter.use.x402atlas.com",
+        "origin": "https://vibesprings.net",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -2416,7 +2908,85 @@
         "evidenceOnly": true
       },
       {
-        "origin": "https://x402.clashofcoins.com",
+        "origin": "https://x402-seller-pmlm.onrender.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://x402.botsmith.dev",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://x402.klimalabs.com",
+        "posture": "no-evidence",
+        "reachable": true,
+        "surfaces": {
+          "ledger": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "keyring": {
+            "present": false,
+            "status": 404,
+            "kind": "attestation-ledger",
+            "responded": true
+          },
+          "receiptKey": {
+            "present": false,
+            "status": 404,
+            "kind": "signed-receipt",
+            "responded": true
+          }
+        },
+        "evidenceOnly": true
+      },
+      {
+        "origin": "https://x402.ottoai.services",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
@@ -2443,32 +3013,6 @@
       },
       {
         "origin": "https://x402.tbs-digital.com",
-        "posture": "no-evidence",
-        "reachable": true,
-        "surfaces": {
-          "ledger": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "keyring": {
-            "present": false,
-            "status": 404,
-            "kind": "attestation-ledger",
-            "responded": true
-          },
-          "receiptKey": {
-            "present": false,
-            "status": 404,
-            "kind": "signed-receipt",
-            "responded": true
-          }
-        },
-        "evidenceOnly": true
-      },
-      {
-        "origin": "https://x402.telnyx.com",
         "posture": "no-evidence",
         "reachable": true,
         "surfaces": {
