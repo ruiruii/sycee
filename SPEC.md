@@ -531,7 +531,10 @@ Given the VSR JSON and the signer's public key, any party can verify offline —
 contacting the seller, the buyer, the rail, or the spec author. Verification MUST:
 
 1. re-canonicalize the `vsr` object;
-2. verify the Ed25519 signature against `signer.public_key`;
+2. verify the Ed25519 signature against a key the verifier resolves itself — **not the
+   `signer.public_key` carried inside the record**. A signature that checks out only
+   against the embedded key establishes self-consistency, not who signed (§5.5.7). A
+   verifier that pins no key MUST report the signature as `not_pinned`, not `verified`;
 3. confirm `schema_version` is understood;
 4. confirm `result.consumed` ∈ {`yes`, `no`, `unknown`}.
 

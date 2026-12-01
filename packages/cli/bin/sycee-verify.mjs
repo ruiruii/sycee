@@ -244,13 +244,25 @@ function check(doc) {
 
   if (claim || doc?.refusal) {
     const c = verifyClaim(claim ?? doc, { payTo: opts.payTo ?? undefined, signingPublicKey: opts.signingKey ?? undefined });
-    result.signature = c.checks.signature ? 'verified' : 'failed';
     if (!c.valid) {
+      result.signature = c.checks.signature ? 'verified' : 'failed';
       result.code = 'claim_invalid';
       result.detail = c.errors.join('; ');
       return result;
     }
-    if (c.notMeasured.length) result.summary.notMeasured = c.notMeasured;
+    // A signature is only a claim about *who signed* if the verifier pinned the
+    // key itself. Checking against the key carried in the claim proves only that
+    // the bytes were not altered since that key signed them — not that the key
+    // belongs to the seller (§5.5.7 / §7.3). Say which one happened.
+    result.signature = c.checks.signature
+      ? (opts.signingKey ? 'verified' : 'verified_against_claim_key_only')
+      : 'failed';
+    if (!opts.signingKey || c.notMeasured.length) {
+      result.summary.notMeasured = [
+        ...(c.notMeasured ?? []),
+        ...(!opts.signingKey ? ['signing_key_pinned'] : []),
+      ];
+    }
   } else if (opts.signingKey && built.signer.public_key !== opts.signingKey) {
     result.code = 'signer_not_the_expected_key';
     result.detail = `row is signed by ${built.signer.public_key}, not ${opts.signingKey}`;
@@ -308,7 +320,13 @@ function render(r, label, width) {
     lines.push(`${green('PASS')}  ${label}`);
     lines.push(`      ${s.decision}${s.reason ? ` · ${s.reason}` : ''} · ${s.settlement} · ${s.final ? 'final' : 'not final'}${s.evidence_class ? ` · ${s.evidence_class}` : ''}`);
     if (r.note) lines.push(`      ${dim(r.note)}`);
-    if (r.signature !== 'absent') lines.push(`      ${dim(`signature ${r.signature}`)}`);
+    if (r.signature === 'absent') {
+      lines.push(`      ${yellow('signature ABSENT — this is a constructor input, not a signed receipt')}`);
+    } else if (r.signature === 'verified_against_claim_key_only') {
+      lines.push(`      ${yellow('signature verified against the key IN THE CLAIM only — pin with --signing-key to verify who signed')}`);
+    } else {
+      lines.push(`      ${dim(`signature ${r.signature}`)}`);
+    }
     if (s.notMeasured?.length) lines.push(`      ${yellow(`not measured: ${s.notMeasured.join(', ')}`)}`);
   }
   void width;
@@ -374,7 +392,10 @@ if (opts.json) {
   const line = `${ok}/${total} passed${failed.length ? `, ${failed.length} failed` : ''}`;
   process.stdout.write(`${failed.length ? red(line) : green(line)}\n`);
   if (!failed.length && !opts.quiet) {
-    process.stdout.write(`${dim('every receipt here could have been produced by the constructor, and says what it claims.')}\n`);
+    const anyNotMeasured = results.some((r) => r.summary?.notMeasured?.length);
+    process.stdout.write(`${dim(anyNotMeasured
+      ? 'every receipt here reconstructs and says what it claims — see "not measured" for checks this run could not perform.'
+      : 'every receipt here could have been produced by the constructor, and says what it claims.')}\n`);
   }
   void bold; void basename; void statSync;
 }
