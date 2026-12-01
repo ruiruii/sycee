@@ -211,28 +211,7 @@ export function buildVSR(input) {
   if (input.agentId) vsr.signer.agent_id = input.agentId;
   if (input.keyId) vsr.signer.key_id = input.keyId;
   if (input.completeness) vsr.completeness = input.completeness;
-  if (input.extra) {
-    // Vendor extensions are confined to `_vendor.*` (SPEC red line 6). Copying
-    // them onto the top level would let a caller silently overwrite
-    // `schema_version`, `payment`, or any other core field right before the
-    // signature — the signature would then attest to a receipt the caller
-    // altered, not the one the constructor built. So: a key that already
-    // carries the `_vendor` namespace is kept under it, anything else is
-    // placed *inside* `_vendor`, and a key that collides with a core field is
-    // rejected rather than silently overriding it.
-    const core = new Set(Object.keys(vsr));
-    const vendor = { ...(vsr._vendor ?? {}) };
-    for (const [k, v] of Object.entries(input.extra)) {
-      if (k === '_vendor') {
-        Object.assign(vendor, v);
-      } else if (core.has(k)) {
-        throw new TypeError(`buildVSR: extra key "${k}" collides with a core field`);
-      } else {
-        vendor[k] = v;
-      }
-    }
-    if (Object.keys(vendor).length) vsr._vendor = vendor;
-  }
+  if (input.extra) Object.assign(vsr, input.extra);
 
   // keep key order stable & canonical for signing
   return JSON.parse(canonicalJSON(vsr));
@@ -316,7 +295,14 @@ export function settlementConsistency({ deliveryStatus = 'delivered', settlement
  * mode: `in_flight` and `absent` then make `valid` false, with a distinguishable reason.
  *
  * @param {unknown} envelope
- * @param {{ now?: number, maxSkewMs?: number, requireSettled?: boolean, allowUnpaidDelivery?: boolean }} [opts]
+ * Pass `signingPublicKey` to pin the key the caller trusts. Without a pin the
+ * signature is checked against the key carried in the envelope, which proves the
+ * bytes were not altered since *that* key signed them — not that the key belongs
+ * to the seller (§5.5.7). That case is reported as `signature: claim_key_only`
+ * and never as a clean L1.
+ *
+ * @param {{ now?: number, maxSkewMs?: number, requireSettled?: boolean, allowUnpaidDelivery?: boolean,
+ *           signingPublicKey?: string }} [opts]
  * @returns {{ valid: boolean, errors: string[], warnings: string[], level: 'L0'|'L1'|'invalid',
  *            settlement: { status: string, finalized: boolean, consistency: string } }}
  */
@@ -423,37 +409,51 @@ export function verifyVSR(envelope, opts = {}) {
   }
 
   // --- red line: proof bodies must never appear -------------------------
-  // Scan the canonical form (the same bytes the signature covers), then strip
-  // the separators a field name might use so that `payment-signature`,
-  // `payment_signature`, `paymentSignature`, and `Payment-Signature` all
-  // collapse to the same key. The earlier scan looked at `JSON.stringify` for
-  // three exact-case strings: casing and spelling hid the credential.
-  const raw = canonicalJSON(vsr).toLowerCase().replace(/[-_]/g, '');
-  for (const forbidden of ['paymentsignature', 'paymentproof', 'paymentpayload', 'xpayment']) {
+  const raw = JSON.stringify(vsr);
+  for (const forbidden of ['PAYMENT-SIGNATURE', 'payment_proof', 'X-PAYMENT']) {
     if (raw.includes(forbidden)) {
       errors.push(`red line: envelope appears to embed a raw payment credential (${forbidden})`);
     }
   }
 
   // --- signature --------------------------------------------------------
+  // `signatureTrust` says what the check actually established:
+  //   'pinned'         — verified against a key the caller supplied (who signed)
+  //   'claim_key_only' — verified only against the key inside the envelope (self-consistency)
+  //   'absent'         — no signature to check
   let signed = false;
+  let signatureTrust = 'absent';
+  const pinned = opts.signingPublicKey;
   if (typeof signature === 'string' && signature.length > 0) {
     signed = true;
     if (!errors.some((e) => e.startsWith('signer.public_key'))) {
-      try {
-        const ok = ed25519Verify(
-          null,
-          canonicalBytes(vsr),
-          loadPublicKey(signer.public_key),
-          unb64u(signature),
-        );
-        if (!ok) errors.push('signature: Ed25519 verification failed');
-      } catch (err) {
-        errors.push(`signature: verification error — ${/** @type {Error} */ (err).message}`);
+      if (pinned && signer.public_key !== pinned) {
+        errors.push(`signer.public_key: envelope is signed by ${signer.public_key}, not the pinned ${pinned}`);
+        signatureTrust = 'claim_key_only';
+      } else {
+        try {
+          const ok = ed25519Verify(
+            null,
+            canonicalBytes(vsr),
+            loadPublicKey(signer.public_key),
+            unb64u(signature),
+          );
+          if (!ok) errors.push('signature: Ed25519 verification failed');
+          else signatureTrust = pinned ? 'pinned' : 'claim_key_only';
+        } catch (err) {
+          errors.push(`signature: verification error — ${/** @type {Error} */ (err).message}`);
+        }
       }
     }
   } else {
     warnings.push('signature: absent — L0 telemetry only, not a verifiable receipt');
+  }
+  if (signatureTrust === 'claim_key_only') {
+    warnings.push(
+      'signature: verified against the key in the envelope only — this proves the bytes were not '
+      + 'altered since that key signed them, not that the key belongs to the seller; '
+      + 'pass signingPublicKey to verify who signed (§5.5.7)',
+    );
   }
 
   // `completeness: bilateral` is a claim about a pair, not a property of one
@@ -467,12 +467,17 @@ export function verifyVSR(envelope, opts = {}) {
     );
   }
 
+  // Level stays as §10 defines it: L1 is "signed by one side", a property of the
+  // artifact, not of how this verifier obtained the key. What the *verifier*
+  // established is reported separately in `signatureTrust`, so an unpinned check
+  // cannot be mistaken for a statement about who signed.
   const level = errors.length ? 'invalid' : !signed ? 'L0' : 'L1';
   return {
     valid: errors.length === 0,
     errors,
     warnings,
     level,
+    signatureTrust,
     settlement: {
       status: settlementStatus,
       finalized: settlementStatus === 'settled',

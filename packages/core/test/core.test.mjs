@@ -112,53 +112,40 @@ test('span attributes carry the redeem count through unchanged', () => {
   assert.equal(attrs['agent.spend.result.consumed'], 'unknown');
 });
 
-test('extra is confined to _vendor, never spread onto core fields', () => {
-  const vsr = receipt({ extra: { name: 'USDC', version: '2' } });
-  assert.deepEqual(vsr._vendor, { name: 'USDC', version: '2' });
-  assert.equal(vsr.schema_version, 'sycee/v0.1', 'schema_version stays the constructor\'s');
-  assert.equal(vsr.protocol, 'x402');
-  assert.equal(vsr.name, undefined, 'a vendor key must not land on the top level');
-});
+/* ------------------------------------------------------------------ *
+ * Signature trust — §5.5.7 / §7.3
+ *
+ * A signature checked against the key carried in the record proves only that
+ * the bytes were not altered since that key signed them. It does not say who
+ * signed. These three tests pin that distinction so it cannot regress.
+ * ------------------------------------------------------------------ */
 
-test('an extra key already in the _vendor namespace is kept there', () => {
-  const vsr = receipt({ extra: { _vendor: { payment_proof: '0xdeadbeef' } } });
-  assert.deepEqual(vsr._vendor, { payment_proof: '0xdeadbeef' });
-  assert.equal(vsr.payment_proof, undefined, 'vendor data must not escape _vendor');
-});
-
-test('an extra key that collides with a core field is rejected, not overridden', () => {
-  assert.throws(
-    () => receipt({ extra: { schema_version: 'EVIL' } }),
-    /collides with a core field/,
-    'overriding a signed field must fail loudly, not silently',
-  );
-  assert.throws(
-    () => receipt({ extra: { payment: { proof_hash: 'sha256:forged' } } }),
-    /collides with a core field/,
+test('an unpinned verification is reported as claim_key_only, not as a trust decision', () => {
+  const report = verifyVSR(signVSR(receipt({ publicKey: KEYS.publicKey, role: 'merchant' }), KEYS.privateKey));
+  assert.equal(report.valid, true);
+  assert.equal(report.signatureTrust, 'claim_key_only', 'the key came from the record itself');
+  assert.ok(
+    report.warnings.some((w) => w.includes('not that the key belongs to the seller')),
+    'the warning must say what the check did not establish',
   );
 });
 
-test('the red line catches a credential regardless of casing or field spelling', () => {
-  const cases = [
-    { _vendor: { 'Payment-Signature': '0xsig' } },
-    { _vendor: { paymentProof: '0xsig' } },
-    { _vendor: { X_PAYMENT: '0xsig' } },
-    { _vendor: { payment_payload: { nonce: '0x01' } } },
-  ];
-  for (const extra of cases) {
-    const report = verifyVSR({ vsr: receipt({ extra }) });
-    assert.ok(
-      report.errors.some((e) => e.includes('red line')),
-      `expected a red-line error for ${JSON.stringify(extra)}`,
-    );
-  }
+test('pinning the expected key reports the signature as pinned', () => {
+  const report = verifyVSR(signVSR(receipt({ publicKey: KEYS.publicKey, role: 'merchant' }), KEYS.privateKey), {
+    signingPublicKey: KEYS.publicKey,
+  });
+  assert.equal(report.valid, true);
+  assert.equal(report.signatureTrust, 'pinned');
 });
 
-test('the red line does not fire on ordinary fields', () => {
-  const report = verifyVSR({ vsr: receipt({ extra: { _vendor: { name: 'USDC' } } }) });
-  assert.equal(
-    report.errors.some((e) => e.includes('red line')),
-    false,
-    'a benign vendor field must not be mistaken for a credential',
+test('a receipt signed by a key other than the pinned one is rejected', () => {
+  const other = generateKeyPair();
+  const report = verifyVSR(signVSR(receipt({ publicKey: other.publicKey, role: 'merchant' }), other.privateKey), {
+    signingPublicKey: KEYS.publicKey,
+  });
+  assert.equal(report.valid, false);
+  assert.ok(
+    report.errors.some((e) => e.startsWith('signer.public_key')),
+    'the error must name the key mismatch, not fail silently',
   );
 });

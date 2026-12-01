@@ -116,6 +116,11 @@ class Report:
     errors: list[Issue] = field(default_factory=list)
     schema_errors: list[Issue] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # What the signature check actually established (§5.5.7 / §7.3):
+    #   "pinned"         — verified against a key the caller supplied
+    #   "claim_key_only" — verified only against the key inside the record
+    #   "absent"         — nothing to check
+    signature_trust: str = "absent"
 
     @property
     def valid(self) -> bool:
@@ -145,6 +150,7 @@ def verify_envelope(
     *,
     require_settled: bool = False,
     allow_unpaid_delivery: bool = False,
+    signing_public_key: str | None = None,
 ) -> Report:
     """Verify one ``{ "vsr": ..., "signature": ... }`` envelope offline."""
     schema_errors = _check_schema(envelope)
@@ -178,8 +184,19 @@ def verify_envelope(
 
     signature = envelope.get("signature")
     signed = isinstance(signature, str) and bool(signature)
-    signature_valid = _verify_signature(vsr, signature, errors) if signed else False
-    if not signed:
+    signature_trust = "absent"
+    if signed:
+        signature_valid, signature_trust = _verify_signature(
+            vsr, signature, errors, signing_public_key=signing_public_key
+        )
+        if signature_trust == "claim_key_only":
+            warnings.append(
+                "signature: verified against the key in the record only — this proves the bytes "
+                "were not altered since that key signed them, not that the key belongs to the "
+                "seller; pass signing_public_key to verify who signed (§5.5.7)"
+            )
+    else:
+        signature_valid = False
         warnings.append("signature: absent — L0 telemetry only, not a verifiable receipt")
 
     # §10: L2 is a verdict about a pair, not a property of one envelope. A lone
@@ -197,6 +214,9 @@ def verify_envelope(
     elif not signed:
         level = "L0"
     else:
+        # §10: L1 is "signed by one side" — a property of the artifact, not of
+        # how this verifier obtained the key. What the verifier established is
+        # reported separately in `signature_trust`.
         level = "L1"
 
     return Report(
@@ -207,6 +227,7 @@ def verify_envelope(
         errors=errors,
         schema_errors=schema_errors,
         warnings=warnings,
+        signature_trust=signature_trust,
     )
 
 
@@ -559,17 +580,40 @@ def _walk(value: Any, path: str):
             yield from _walk(item, child)
 
 
-def _verify_signature(vsr: dict, signature: str, errors: list[Issue]) -> bool:
+def _verify_signature(
+    vsr: dict,
+    signature: str,
+    errors: list[Issue],
+    *,
+    signing_public_key: str | None = None,
+) -> tuple[bool, str]:
+    """Check the signature; report which key it was actually checked against.
+
+    §5.5.7 requires the verifier to resolve the key itself. Checking against the
+    key carried in the record proves only that the bytes were not altered since
+    that key signed them — it does not establish who signed. That case returns
+    ``"claim_key_only"`` so a caller cannot mistake it for a trust decision.
+    """
     signer = vsr.get("signer") if isinstance(vsr.get("signer"), dict) else {}
     public_key = signer.get("public_key")
     if not isinstance(public_key, str) or not PUBLIC_KEY_RE.match(public_key):
-        return False
+        return False, "absent"
+    if signing_public_key is not None and public_key != signing_public_key:
+        errors.append(
+            Issue(
+                "signature_signer_not_pinned",
+                "signature",
+                f"record is signed by {public_key}, not the pinned {signing_public_key}",
+            )
+        )
+        return False, "claim_key_only"
     try:
         # SPEC.md §7.3: canonical bytes of the `vsr` object, nothing else.
         ok = signing.verify(public_key, canonical_bytes(vsr), signature)
         if not ok:
             errors.append(Issue("signature_invalid", "signature", "Ed25519 verification failed"))
-        return ok
+            return False, "claim_key_only"
+        return True, "pinned" if signing_public_key is not None else "claim_key_only"
     except (signing.SignatureError, CanonicalizationError) as exc:
         errors.append(Issue("signature_invalid", "signature", str(exc)))
-        return False
+        return False, "claim_key_only"

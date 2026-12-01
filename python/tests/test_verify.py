@@ -183,3 +183,34 @@ class CanonicalJsonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SignatureTrustTests(unittest.TestCase):
+    """§5.5.7 / §7.3: what a signature check did *not* establish must be visible."""
+
+    def test_unpinned_verification_is_claim_key_only(self):
+        envelope = load("valid-consumed-yes.json")
+        report = verify_envelope(envelope)
+        self.assertTrue(report.accepted)
+        self.assertEqual(report.signature_trust, "claim_key_only")
+        self.assertTrue(
+            any("not that the key belongs to the seller" in w for w in report.warnings),
+            "the warning must say what the check did not establish",
+        )
+
+    def test_pinning_the_expected_key_reports_pinned(self):
+        envelope = load("valid-consumed-yes.json")
+        key = envelope["vsr"]["signer"]["public_key"]
+        report = verify_envelope(envelope, signing_public_key=key)
+        self.assertTrue(report.accepted)
+        self.assertEqual(report.signature_trust, "pinned")
+
+    def test_receipt_signed_by_another_key_is_rejected_under_pin(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        envelope = load("valid-consumed-yes.json")
+        # a genuine Ed25519 key that is simply not the one that signed
+        other = public_key_ref(Ed25519PrivateKey.generate().public_key())
+        report = verify_envelope(envelope, signing_public_key=other)
+        self.assertFalse(report.accepted)
+        self.assertIn("signature_signer_not_pinned", report.error_codes())

@@ -61,6 +61,15 @@ def main(argv: list[str] | None = None) -> int:
         nargs="*",
         help="VSR envelope files or directories (default: conformance/vectors)",
     )
+    parser.add_argument(
+        "--signing-key",
+        dest="signing_key",
+        default=None,
+        help=(
+            "pin the signer's public key (ed25519:<base64url>). Without it the signature is "
+            "checked against the key inside the record, which proves self-consistency only (§5.5.7)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     paths: list[Path] = []
@@ -87,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"      load: {exc}")
             continue
 
-        report = verify_envelope(envelope)
+        report = verify_envelope(envelope, signing_public_key=args.signing_key)
         expected = expectations.get(name)
         if expected is None:
             ok = report.accepted
