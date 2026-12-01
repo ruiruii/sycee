@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### The reviewer pack runs with `npx`, and the signature outcomes are visible there
+
+`examples/reviewer-pack/` gains a third, signed receipt (`receipt-3-signed.json`) and a
+README that states the expected 2 PASS / 1 FAIL and quotes the exact lines, so a reviewer can
+tell an unexpected result from a bad run. The key is derived from a published seed: the
+signature check has something to check, and anyone can re-derive the key and re-sign the row.
+
+That exposed a release gap. `@sycee/core@0.3.0` and `sycee-verify@0.3.1` predate the
+signature-trust fix (87ab3ac, 2f98574), so an installed CLI still prints a bare
+`signature verified` for a signature checked against the key carried in the row — the one
+statement the fix exists to prevent. The repository and the published package disagreed, and
+the package was the wrong one. `@sycee/core@0.3.1` carries the fix; `sycee-verify@0.3.2`
+depends on `^0.3.1`.
+
+Verified from local tarballs in a clean directory: 2/3 on the pack as documented, unedited
+from the repository; `signature ABSENT` on both unsigned rows; `claim_key_only` without a
+pinned key and `verified` with one; 76/76 conformance.
+
 ### Reconciliation attestation (draft)
 
 `docs/notes/reconciliation-attestation.md` and
