@@ -1,0 +1,27 @@
+{
+  "refusal": {
+    "amount": {
+      "currency": "USDC",
+      "value": "0.010000"
+    },
+    "attempt_identity": "sha256:3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c3f1c",
+    "decision": "refused",
+    "evidence_class": "chain_verifiable",
+    "final": true,
+    "key_check": "distinct",
+    "observed_at": "2026-12-02T00:00:00.000Z",
+    "presentation": 1,
+    "protocol": "x402",
+    "reason": "duplicate_payment",
+    "reason_detail": "the proof being presented was settled on an earlier attempt",
+    "resource_id": "search.v1",
+    "schema_version": "sycee/refusal/v0.2",
+    "settlement": "settled",
+    "signer": {
+      "agent_id": "agent:demo-7",
+      "public_key": "ed25519:MCowBQYDK2VwAyEAX9Be270FQZjpmYUW8bHGiQHo1Us4fI8LOo6JV5XV_Lw",
+      "role": "merchant"
+    }
+  },
+  "signature": "uid_-ahmeYruYXrdLFYRmbSQtCxn5fHdtx82mKuGJSarIu1H3VlijEud3Lgrx34qyILVKSYG3ripQxqoAyMBDQ"
+}
