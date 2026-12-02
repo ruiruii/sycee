@@ -24,7 +24,7 @@ constructible, and the verifier says why instead of accepting it.
 # 1. no key pinned — self-consistent, but silent about *who* signed
 npx sycee-verify receipt-3-signed.json
 #    signature not_pinned — verified against the key IN THE CLAIM only
-#    not measured: signature_signer_pinned
+#    not measured: signing_key_vs_payee, attempt_identity_rederived, signature_signer_pinned
 
 # 2. pin the key this pack documents — now it is a statement about the signer
 npx sycee-verify --signing-key ed25519:MCowBQYDK2VwAyEAX9Be270FQZjpmYUW8bHGiQHo1Us4fI8LOo6JV5XV_Lw receipt-3-signed.json
