@@ -8,6 +8,7 @@ import {
   signVSR,
   toSpanAttributes,
   verifyVSR,
+  SIGNATURE_TRUST,
 } from '../src/index.mjs';
 
 const KEYS = generateKeyPair();
@@ -120,30 +121,31 @@ test('span attributes carry the redeem count through unchanged', () => {
  * signed. These three tests pin that distinction so it cannot regress.
  * ------------------------------------------------------------------ */
 
-test('an unpinned verification is reported as claim_key_only, not as a trust decision', () => {
+test('an unpinned verification is reported as not_pinned, never as verified', () => {
   const report = verifyVSR(signVSR(receipt({ publicKey: KEYS.publicKey, role: 'merchant' }), KEYS.privateKey));
   assert.equal(report.valid, true);
-  assert.equal(report.signatureTrust, 'claim_key_only', 'the key came from the record itself');
+  assert.equal(report.signatureTrust, SIGNATURE_TRUST.NOT_PINNED, '§7.3 names this outcome');
   assert.ok(
     report.warnings.some((w) => w.includes('not that the key belongs to the seller')),
     'the warning must say what the check did not establish',
   );
 });
 
-test('pinning the expected key reports the signature as pinned', () => {
+test('pinning the expected key reports the signature as verified', () => {
   const report = verifyVSR(signVSR(receipt({ publicKey: KEYS.publicKey, role: 'merchant' }), KEYS.privateKey), {
     signingPublicKey: KEYS.publicKey,
   });
   assert.equal(report.valid, true);
-  assert.equal(report.signatureTrust, 'pinned');
+  assert.equal(report.signatureTrust, SIGNATURE_TRUST.VERIFIED);
 });
 
-test('a receipt signed by a key other than the pinned one is rejected', () => {
+test('a receipt signed by a key other than the pinned one is rejected, and says failed', () => {
   const other = generateKeyPair();
   const report = verifyVSR(signVSR(receipt({ publicKey: other.publicKey, role: 'merchant' }), other.privateKey), {
     signingPublicKey: KEYS.publicKey,
   });
   assert.equal(report.valid, false);
+  assert.equal(report.signatureTrust, SIGNATURE_TRUST.FAILED, 'a wrong key is a rejection, not a weaker pass');
   assert.ok(
     report.errors.some((e) => e.startsWith('signer.public_key')),
     'the error must name the key mismatch, not fail silently',

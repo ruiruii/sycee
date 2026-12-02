@@ -8,7 +8,7 @@
  * The seller cannot observe either. This SDK instruments them and co-signs.
  */
 
-import { buildVSR, sha256, canonicalJSON, signVSR, toSpanAttributes, verifyVSR, nowISO, SCHEMA_VERSION, attemptIdentity } from '@sycee/core';
+import { buildVSR, sha256, canonicalJSON, signVSR, toSpanAttributes, verifyVSR, nowISO, SCHEMA_VERSION, attemptIdentity, SIGNATURE_TRUST } from '@sycee/core';
 
 /** The members of the attempt identity that live in the 402 challenge. */
 const CHALLENGE_MEMBERS = ['scheme', 'network', 'payTo', 'asset', 'amount'];
@@ -352,14 +352,23 @@ export function createSpend(config) {
  *   - one signer is `merchant` and the other is `agent` — two signatures from
  *     the same side are one party talking twice.
  *
+ * What `complete` does not say is *who* signed. Without a pinned key on each
+ * side the pair proves the two records are self-consistent, not that a given
+ * seller and a given agent produced them (§5.5.7 / §7.3) — so that outcome is
+ * returned as `signatureTrust` instead of being folded into `complete`.
+ * `level` stays a property of the artifacts (§10) and does not move with it.
+ *
  * @param {any} merchantEnvelope
  * @param {any} agentEnvelope
+ * @param {{ merchantKey?: string, agentKey?: string }} [opts] keys the caller
+ *        resolves itself, not keys read out of the records
  * @returns {{ complete: boolean, completeness: 'bilateral'|'unilateral',
- *             level: 'L2'|'L1', problems: string[], warnings: string[] }}
+ *             level: 'L2'|'L1', signatureTrust: 'verified'|'not_pinned',
+ *             problems: string[], warnings: string[] }}
  */
-export function linkReceipts(merchantEnvelope, agentEnvelope) {
-  const m = verifyVSR(merchantEnvelope);
-  const a = verifyVSR(agentEnvelope);
+export function linkReceipts(merchantEnvelope, agentEnvelope, opts = {}) {
+  const m = verifyVSR(merchantEnvelope, { signingPublicKey: opts.merchantKey });
+  const a = verifyVSR(agentEnvelope, { signingPublicKey: opts.agentKey });
   const problems = [...m.errors, ...a.errors];
 
   const warnings = [...m.warnings, ...a.warnings];
@@ -395,10 +404,27 @@ export function linkReceipts(merchantEnvelope, agentEnvelope) {
   }
 
   const complete = problems.length === 0;
+
+  // The pair-level answer to the same question verifyVSR answers per envelope.
+  // Both sides have to be pinned: one pinned and one not still leaves half the
+  // pair unattributed, which is not something a caller can act on.
+  const trusts = [m.signatureTrust, a.signatureTrust];
+  const signatureTrust = trusts.every((t) => t === SIGNATURE_TRUST.VERIFIED)
+    ? SIGNATURE_TRUST.VERIFIED
+    : SIGNATURE_TRUST.NOT_PINNED;
+  if (complete && signatureTrust === SIGNATURE_TRUST.NOT_PINNED) {
+    warnings.push(
+      'signature: L2 was computed without pinned keys — the two records are self-consistent, '
+      + 'but nothing here establishes which seller and which agent signed them; pass '
+      + 'merchantKey and agentKey to verify who signed (§5.5.7/§7.3)',
+    );
+  }
+
   return {
     complete,
     completeness: complete ? 'bilateral' : 'unilateral',
     level: complete ? 'L2' : 'L1',
+    signatureTrust,
     problems,
     warnings,
   };

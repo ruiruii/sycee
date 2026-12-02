@@ -11,6 +11,8 @@
  * It never sees a payment proof body. Only hashes cross this boundary.
  */
 
+import { SIGNATURE_TRUST, NOT_PINNED_WARNING } from './signature-trust.mjs';
+
 import {
   createHash,
   createPrivateKey,
@@ -298,8 +300,8 @@ export function settlementConsistency({ deliveryStatus = 'delivered', settlement
  * Pass `signingPublicKey` to pin the key the caller trusts. Without a pin the
  * signature is checked against the key carried in the envelope, which proves the
  * bytes were not altered since *that* key signed them — not that the key belongs
- * to the seller (§5.5.7). That case is reported as `signature: claim_key_only`
- * and never as a clean L1.
+ * to the seller (§5.5.7). §7.3 makes the wording a MUST: that case is reported as
+ * `signatureTrust: 'not_pinned'`, never as `'verified'`, and never as a clean L1.
  *
  * @param {{ now?: number, maxSkewMs?: number, requireSettled?: boolean, allowUnpaidDelivery?: boolean,
  *           signingPublicKey?: string }} [opts]
@@ -417,19 +419,21 @@ export function verifyVSR(envelope, opts = {}) {
   }
 
   // --- signature --------------------------------------------------------
-  // `signatureTrust` says what the check actually established:
-  //   'pinned'         — verified against a key the caller supplied (who signed)
-  //   'claim_key_only' — verified only against the key inside the envelope (self-consistency)
-  //   'absent'         — no signature to check
+  // `signatureTrust` says what the check actually established (§7.3):
+  //   'verified'   — checked against a key the caller supplied: who signed
+  //   'not_pinned' — checked only against the key inside the envelope: self-consistency
+  //   'failed'     — signed by another key, or altered after signing
+  //   'absent'     — no signature to check
   let signed = false;
-  let signatureTrust = 'absent';
+  let signatureTrust = SIGNATURE_TRUST.ABSENT;
   const pinned = opts.signingPublicKey;
   if (typeof signature === 'string' && signature.length > 0) {
     signed = true;
     if (!errors.some((e) => e.startsWith('signer.public_key'))) {
       if (pinned && signer.public_key !== pinned) {
         errors.push(`signer.public_key: envelope is signed by ${signer.public_key}, not the pinned ${pinned}`);
-        signatureTrust = 'claim_key_only';
+        // Pinning a key that did not sign is a rejection, not a weaker pass.
+        signatureTrust = SIGNATURE_TRUST.FAILED;
       } else {
         try {
           const ok = ed25519Verify(
@@ -438,8 +442,12 @@ export function verifyVSR(envelope, opts = {}) {
             loadPublicKey(signer.public_key),
             unb64u(signature),
           );
-          if (!ok) errors.push('signature: Ed25519 verification failed');
-          else signatureTrust = pinned ? 'pinned' : 'claim_key_only';
+          if (!ok) {
+            errors.push('signature: Ed25519 verification failed');
+            signatureTrust = SIGNATURE_TRUST.FAILED;
+          } else {
+            signatureTrust = pinned ? SIGNATURE_TRUST.VERIFIED : SIGNATURE_TRUST.NOT_PINNED;
+          }
         } catch (err) {
           errors.push(`signature: verification error — ${/** @type {Error} */ (err).message}`);
         }
@@ -448,13 +456,7 @@ export function verifyVSR(envelope, opts = {}) {
   } else {
     warnings.push('signature: absent — L0 telemetry only, not a verifiable receipt');
   }
-  if (signatureTrust === 'claim_key_only') {
-    warnings.push(
-      'signature: verified against the key in the envelope only — this proves the bytes were not '
-      + 'altered since that key signed them, not that the key belongs to the seller; '
-      + 'pass signingPublicKey to verify who signed (§5.5.7)',
-    );
-  }
+  if (signatureTrust === SIGNATURE_TRUST.NOT_PINNED) warnings.push(NOT_PINNED_WARNING);
 
   // `completeness: bilateral` is a claim about a pair, not a property of one
   // envelope. No single envelope can prove it — the counterpart may not exist,
@@ -548,6 +550,8 @@ export function freshnessSeconds(deliveredAt, consumedAt) {
   if (Number.isNaN(a) || Number.isNaN(b)) return 0;
   return Math.max(0, Math.round((b - a) / 1000));
 }
+
+export { SIGNATURE_TRUST, SIGNATURE_TRUST_VALUES, isSignatureTrust, NOT_PINNED_WARNING } from './signature-trust.mjs';
 
 export {
   REFUSAL_SCHEMA_VERSION,

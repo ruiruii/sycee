@@ -24,6 +24,7 @@
  */
 
 import { sign as ed25519Sign, verify as ed25519Verify } from 'node:crypto';
+import { SIGNATURE_TRUST } from './signature-trust.mjs';
 import {
   canonicalJSON,
   generateKeyPair,
@@ -1094,11 +1095,11 @@ export function verifyClaim(claim, opts = {}) {
   // value whether it went through the library or the CLI.
   checks.signatureResolvedByVerifier = Boolean(opts.signingPublicKey);
   const signature = !signatureOk
-    ? 'failed'
+    ? SIGNATURE_TRUST.FAILED
     : opts.signingPublicKey
-      ? 'verified'
-      : 'not_pinned';
-  if (signature === 'not_pinned') {
+      ? SIGNATURE_TRUST.VERIFIED
+      : SIGNATURE_TRUST.NOT_PINNED;
+  if (signature === SIGNATURE_TRUST.NOT_PINNED) {
     notMeasured.push('signature_signer_pinned');
     // `valid` keeps its §6 meaning — the record is not malformed — but a caller
     // that only reads `valid` must not be able to mistake this for a pass, so the

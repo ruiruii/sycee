@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### One rule, five producers, and a test that fails when they disagree
+
+§7.3 states a MUST: a verifier that pins no key reports `not_pinned`, never `verified`.
+That rule was implemented five times — `verifyVSR`, `verifyClaim`, the CLI, the Python
+verifier, `linkReceipts` — and each fix landed on whichever one had just been reported.
+Every unit test passed throughout, because each module was internally consistent and
+nothing asserted that the modules agreed with each other.
+
+Auditing that surface turned up four live defects, none of them reported:
+
+- **`verifyVSR` reported `claim_key_only` and `pinned`.** The spec names `not_pinned` in a
+  MUST, so the reference implementation of the rule was the one place not following it.
+  `core.test.mjs` asserted the wrong value, which is how it survived: the test encoded the
+  bug rather than the rule.
+- **A pinned key that did not sign was reported as `claim_key_only`** — a weaker pass
+  instead of a rejection.
+- **The CLI reported `verified` on any row that failed a different check**, because it read
+  `checks.signature` (a boolean about the bytes, silent on pinning) for rows it rejected.
+- **`linkReceipts` pinned nothing.** L2 was computed from two unpinned signatures, so the
+  highest level the spec defines rested on self-consistency alone and never said so.
+
+`SIGNATURE_TRUST` in `packages/core/src/signature-trust.mjs` is now the only place the
+vocabulary is written. `packages/agent-sdk/test/signature-contract.test.mjs` drives every
+producer with the same three inputs, fails on a fourth spelling found by source scan, and
+fails when an exported `verify*` function is not registered — so adding a producer is a
+deliberate act with a failing test attached. Re-injecting the old vocabulary makes four
+tests fail, which is how the guard was checked rather than assumed.
+
+296 JS tests (up 10), 22 Python, 76/76, docs parity.
+
 ### The library gets the same rule the CLI got
 
 Romeo Reynolds re-ran `sycee-verify@0.3.2` and found the fix stopped one layer short:

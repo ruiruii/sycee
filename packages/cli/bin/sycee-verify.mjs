@@ -249,7 +249,11 @@ function check(doc) {
   if (claim || doc?.refusal) {
     const c = verifyClaim(claim ?? doc, { payTo: opts.payTo ?? undefined, signingPublicKey: opts.signingKey ?? undefined });
     if (!c.valid) {
-      result.signature = c.checks.signature ? 'verified' : 'failed';
+      // The row is rejected, but the signature outcome is still a fact about it and
+      // is reported as such. `c.checks.signature` is a boolean about the bytes and
+      // says nothing about pinning, so reading it here reported an unpinned check as
+      // `verified` on any row that failed some other check.
+      result.signature = c.signature;
       result.code = 'claim_invalid';
       result.detail = c.errors.join('; ');
       return result;
