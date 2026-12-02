@@ -64,3 +64,15 @@ test('a tampered signature still exits 1 regardless of the pin flag', () => {
   const withFlag = run(['--require-pinned', TAMPERED]);
   assert.equal(withFlag.status, 1);
 });
+
+test('--help prints usage and exits 0', () => {
+  const r = run(['--help']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /usage/i, 'help must print the usage text');
+});
+
+test('an unknown option exits 2 with the usage text', () => {
+  const r = run(['--no-such-option']);
+  assert.equal(r.status, 2, 'argument misuse is exit 2, not a verification verdict');
+  assert.match(r.stderr, /unknown option/);
+});

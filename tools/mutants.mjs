@@ -28,6 +28,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
 const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
 const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
+const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
 
 const mutants = [
   {
@@ -97,6 +98,14 @@ const mutants = [
     find: "process.exit((failed.length || unpinned.length) && !opts.example ? 1 : 0);",
     replace: "process.exit((failed.length) && !opts.example ? 1 : 0);",
     run: NODE,
+  },
+  {
+    id: 'js-unguarded-export-added',
+    rule: 'exit gate: a new public function with no test must fail the build',
+    file: 'packages/core/src/index.mjs',
+    find: 'export function nowISO() {',
+    replace: 'export function unguardedProbeExit() { return true; }\n\nexport function nowISO() {',
+    run: EXITS,
   },
   {
     id: 'py-ceiling-narrowing-dropped',

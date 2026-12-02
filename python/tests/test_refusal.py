@@ -316,5 +316,36 @@ class CliTests(unittest.TestCase):
         self.assertIn("evidence_class", result.stdout)
 
 
+class ExportsTests(unittest.TestCase):
+    """Exports the exit gate (conformance/exits) flags when no test names them."""
+
+    def test_is_attempt_identity_accepts_only_sha256_hex(self):
+        from sycee_verify.attempt_identity import is_attempt_identity
+
+        self.assertTrue(is_attempt_identity("sha256:" + "a" * 64))
+        self.assertFalse(is_attempt_identity("sha256:" + "g" * 64), "g is not hex")
+        self.assertFalse(is_attempt_identity("sha256:" + "a" * 63), "too short")
+        self.assertFalse(is_attempt_identity("sha1:" + "a" * 64), "wrong prefix")
+        self.assertFalse(is_attempt_identity(123), "not a string")
+
+    def test_ceiling_for_matches_the_published_spec_table(self):
+        from sycee_verify import ceiling_for
+
+        for reason, cls in REASON_CEILING.items():
+            self.assertEqual(ceiling_for(reason), cls, reason)
+        self.assertEqual(ceiling_for("no_such_reason"), "issuer_asserted")
+
+    def test_decode_base64url_is_strict(self):
+        import base64
+
+        from sycee_verify.signing import SignatureError, decode_base64url
+
+        raw = b"\x00\x01\x02"
+        encoded = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+        self.assertEqual(decode_base64url(encoded), raw)
+        with self.assertRaises(SignatureError):
+            decode_base64url("not base64url!!!")
+
+
 if __name__ == "__main__":
     unittest.main()
