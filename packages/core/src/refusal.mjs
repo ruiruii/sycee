@@ -1005,10 +1005,11 @@ export function exportClaim(envelope, opts = {}) {
  */
 export function verifyClaim(claim, opts = {}) {
   const errors = [];
+  const warnings = [];
   const notMeasured = [];
   const refusal = claim?.refusal;
   if (!refusal || typeof refusal !== 'object') {
-    return { valid: false, errors: ['claim: missing refusal'], notMeasured, checks: {} };
+    return { valid: false, errors: ['claim: missing refusal'], warnings, notMeasured, checks: {} };
   }
   if (refusal.schema_version !== REFUSAL_SCHEMA_VERSION) {
     errors.push(`schema_version: expected ${REFUSAL_SCHEMA_VERSION}, got ${String(refusal.schema_version)}`);
@@ -1085,7 +1086,31 @@ export function verifyClaim(claim, opts = {}) {
     errors.push('signer: public key does not match the expected key');
   }
 
-  return { valid: errors.length === 0, errors, notMeasured, checks };
+  // §7.3: "A verifier that pins no key MUST report the signature as `not_pinned`,
+  // not `verified`." This is the half §5.5.7 names, and it applies to the library
+  // as much as to the CLI: a caller that re-checks a claim with the key carried
+  // inside it has established self-consistency and nothing about who signed.
+  // `signature` is the spec's own word for the outcome, so a caller reads the same
+  // value whether it went through the library or the CLI.
+  checks.signatureResolvedByVerifier = Boolean(opts.signingPublicKey);
+  const signature = !signatureOk
+    ? 'failed'
+    : opts.signingPublicKey
+      ? 'verified'
+      : 'not_pinned';
+  if (signature === 'not_pinned') {
+    notMeasured.push('signature_signer_pinned');
+    // `valid` keeps its §6 meaning — the record is not malformed — but a caller
+    // that only reads `valid` must not be able to mistake this for a pass, so the
+    // warning travels with the result.
+    warnings.push(
+      'signature: checked against the key inside the claim only — this proves the bytes were not '
+      + 'altered since that key signed them, not that the key belongs to the seller; '
+      + 'pass signingPublicKey to verify who signed (§5.5.7/§7.3)',
+    );
+  }
+
+  return { valid: errors.length === 0, errors, warnings, notMeasured, checks, signature };
 }
 
 /* ------------------------------------------------------------------ *

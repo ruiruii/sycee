@@ -116,10 +116,12 @@ class Report:
     errors: list[Issue] = field(default_factory=list)
     schema_errors: list[Issue] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
-    # What the signature check actually established (§5.5.7 / §7.3):
-    #   "pinned"         — verified against a key the caller supplied
-    #   "claim_key_only" — verified only against the key inside the record
-    #   "absent"         — nothing to check
+    # What the signature check actually established (§5.5.7 / §7.3). §7.3 names
+    # the unpinned outcome `not_pinned`, so this reports the spec's word rather
+    # than a private one — the JS verifier answers with the same vocabulary:
+    #   "verified"   — checked against a key the caller supplied
+    #   "not_pinned" — checked only against the key inside the record
+    #   "absent"     — nothing to check
     signature_trust: str = "absent"
 
     @property
@@ -189,7 +191,7 @@ def verify_envelope(
         signature_valid, signature_trust = _verify_signature(
             vsr, signature, errors, signing_public_key=signing_public_key
         )
-        if signature_trust == "claim_key_only":
+        if signature_trust == "not_pinned":
             warnings.append(
                 "signature: verified against the key in the record only — this proves the bytes "
                 "were not altered since that key signed them, not that the key belongs to the "
@@ -592,7 +594,7 @@ def _verify_signature(
     §5.5.7 requires the verifier to resolve the key itself. Checking against the
     key carried in the record proves only that the bytes were not altered since
     that key signed them — it does not establish who signed. That case returns
-    ``"claim_key_only"`` so a caller cannot mistake it for a trust decision.
+    ``"not_pinned"`` so a caller cannot mistake it for a trust decision.
     """
     signer = vsr.get("signer") if isinstance(vsr.get("signer"), dict) else {}
     public_key = signer.get("public_key")
@@ -606,14 +608,14 @@ def _verify_signature(
                 f"record is signed by {public_key}, not the pinned {signing_public_key}",
             )
         )
-        return False, "claim_key_only"
+        return False, "not_pinned"
     try:
         # SPEC.md §7.3: canonical bytes of the `vsr` object, nothing else.
         ok = signing.verify(public_key, canonical_bytes(vsr), signature)
         if not ok:
             errors.append(Issue("signature_invalid", "signature", "Ed25519 verification failed"))
-            return False, "claim_key_only"
-        return True, "pinned" if signing_public_key is not None else "claim_key_only"
+            return False, "not_pinned"
+        return True, "verified" if signing_public_key is not None else "not_pinned"
     except (signing.SignatureError, CanonicalizationError) as exc:
         errors.append(Issue("signature_invalid", "signature", str(exc)))
-        return False, "claim_key_only"
+        return False, "not_pinned"

@@ -201,8 +201,57 @@ test('the not-measured verdict survives into the claim, as notMeasured', () => {
   const claim = exportClaim(signRefusal(row(), KEYS.privateKey));
   const v = verifyClaim(claim);
   assert.equal(v.valid, true);
-  assert.deepEqual(v.notMeasured, ['signing_key_vs_payee']);
+  assert.ok(v.notMeasured.includes('signing_key_vs_payee'));
   assert.equal(v.checks.signingKeyDistinct, false, 'not measured is not verified');
+});
+
+/* ------------------------------------------------------------------ *
+ * §7.3 for the library, not only the CLI
+ *
+ * The CLI fix sat on top of verifyClaim, which still answered `signature:
+ * true` to a caller that pinned nothing. Anyone using the library instead of
+ * the command inherited the old default — the exact half §5.5.7 names as the
+ * reference. These four tests pin the contract at the library boundary.
+ * ------------------------------------------------------------------ */
+
+test('a claim verified without a pinned key reports not_pinned, never verified', () => {
+  const v = verifyClaim(exportClaim(signRefusal(row(), KEYS.privateKey)));
+  assert.equal(v.signature, 'not_pinned', '§7.3 names this outcome');
+  assert.ok(v.notMeasured.includes('signature_signer_pinned'));
+  assert.equal(v.checks.signatureResolvedByVerifier, false);
+  assert.ok(
+    v.warnings.some((w) => w.includes('not that the key belongs to the seller')),
+    'the result has to say what the check did not establish',
+  );
+});
+
+test('a claim verified against a pinned key reports verified', () => {
+  const v = verifyClaim(exportClaim(signRefusal(row(), KEYS.privateKey)), {
+    signingPublicKey: KEYS.publicKey,
+  });
+  assert.equal(v.signature, 'verified');
+  assert.equal(v.checks.signatureResolvedByVerifier, true);
+  assert.ok(!v.notMeasured.includes('signature_signer_pinned'));
+});
+
+test('a pinned key that did not sign the claim is refused, not downgraded', () => {
+  const other = generateKeyPair();
+  // The row has to name the key that actually signed it; otherwise the record is
+  // rejected for carrying the wrong key before the pin is compared at all, and
+  // the test would pass without ever reaching the pinning rule.
+  const v = verifyClaim(exportClaim(signRefusal(row({ signingPublicKey: other.publicKey }), other.privateKey)), {
+    signingPublicKey: KEYS.publicKey,
+  });
+  assert.equal(v.valid, false);
+  assert.ok(v.errors.some((e) => e.includes('does not match the expected key')));
+});
+
+test('a claim edited after signing reports failed, not not_pinned', () => {
+  const claim = exportClaim(signRefusal(row(), KEYS.privateKey));
+  claim.refusal.reason = 'commercial_refusal';
+  const v = verifyClaim(claim, { signingPublicKey: KEYS.publicKey });
+  assert.equal(v.valid, false);
+  assert.equal(v.signature, 'failed');
 });
 
 test('a verifier that knows the payee can catch a key/payee collision', () => {
@@ -210,7 +259,7 @@ test('a verifier that knows the payee can catch a key/payee collision', () => {
   const claim = exportClaim(signRefusal(row(), KEYS.privateKey));
   const v = verifyClaim(claim, { payTo: addr });
   assert.equal(v.valid, true);
-  assert.deepEqual(v.notMeasured, []);
+  assert.ok(!v.notMeasured.includes('signing_key_vs_payee'), 'a known payee makes the comparison measurable');
 });
 
 /* ---------------------------------------------------------------- *

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The library gets the same rule the CLI got
+
+Romeo Reynolds re-ran `sycee-verify@0.3.2` and found the fix stopped one layer short:
+`verifyClaim` in `packages/core/src/refusal.mjs` is what the CLI is built on, and called
+directly with no key it still answered `signature: true` with only `signing_key_vs_payee`
+in `notMeasured`. Anyone using the library instead of the command inherited the old default —
+and that is the surface §5.5.7 names as the reference.
+
+`verifyClaim` now returns `signature: 'verified' | 'not_pinned' | 'failed'`, pushes
+`signature_signer_pinned` into `notMeasured` when nothing was pinned, and carries a warning
+saying what the check did not establish. `valid` keeps its §6 meaning; the outcome is a
+separate field, because a record can be well-formed and still tell you nothing about its
+signer.
+
+Two follow-ups from the same review, both his suggestions:
+
+- **One name.** §7.3 says report the signature as `not_pinned`; the CLI said
+  `verified_against_claim_key_only` and Python said `claim_key_only`. Three names for one
+  state, in the spec and in two implementations. All three now say `not_pinned` (or
+  `verified`), so records can be compared without a translation table.
+- **`--require-pinned`.** An unpinned PASS still exited 0, so a script reading only the exit
+  code saw a pass. With the flag, `not_pinned` is a non-zero exit. Off by default: it changes
+  what an existing pipeline does, and that is the caller's call, not ours.
+
+286 JS tests (up 4), 22 Python, 76/76 conformance.
+
 ### The reviewer pack runs with `npx`, and the signature outcomes are visible there
 
 `examples/reviewer-pack/` gains a third, signed receipt (`receipt-3-signed.json`) and a
@@ -13,12 +39,19 @@ That exposed a release gap. `@sycee/core@0.3.0` and `sycee-verify@0.3.1` predate
 signature-trust fix (87ab3ac, 2f98574), so an installed CLI still prints a bare
 `signature verified` for a signature checked against the key carried in the row — the one
 statement the fix exists to prevent. The repository and the published package disagreed, and
-the package was the wrong one. `@sycee/core@0.3.1` carries the fix; `sycee-verify@0.3.2`
-depends on `^0.3.1`.
+the package was the wrong one. `@sycee/core@0.3.2` carries the fix; `sycee-verify@0.3.2`
+depends on `^0.3.1`, so a plain install resolves to it.
 
-Verified from local tarballs in a clean directory: 2/3 on the pack as documented, unedited
-from the repository; `signature ABSENT` on both unsigned rows; `claim_key_only` without a
-pinned key and `verified` with one; 76/76 conformance.
+`@sycee/core@0.3.1` was staged by the registry during this release and committed a few minutes
+later with identical content; both 0.3.1 and 0.3.2 point at the same code. Nothing depends on
+0.3.1 specifically.
+
+Verified against the registry, not a local tarball: `npm install sycee-verify@0.3.2` and
+`npx --yes sycee-verify@0.3.2` in empty directories, on the pack checked out from the
+repository — 2/3 as documented, `signature ABSENT` on both unsigned rows, `claim_key_only`
+without a pinned key, `verified` with one, `signer: public key does not match the expected
+key` with a wrong one, `signature: ed25519 verification failed` after changing one byte.
+76/76 conformance.
 
 ### Reconciliation attestation (draft)
 

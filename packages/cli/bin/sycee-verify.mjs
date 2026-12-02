@@ -34,6 +34,9 @@ options
   --quiet                print failures only
   --pay-to <address>     pin the payee; a row signed by it is reported, not failed
   --signing-key <key>    pin the signer; a row signed by another key fails
+  --require-pinned       exit non-zero when a signature is checked against the
+                         key carried in the row (that run established nothing
+                         about who signed)
   --no-color             plain text
   --conformance          run the 76 bundled vectors, no files needed
   --example              run three built-in receipts, no files needed
@@ -43,7 +46,7 @@ that cannot be reconstructed is the one that lies, and the code is the rule
 it broke.`;
 
 const args = process.argv.slice(2);
-const opts = { json: false, quiet: false, example: false, color: true, payTo: null, signingKey: null };
+const opts = { json: false, quiet: false, example: false, color: true, payTo: null, signingKey: null, requirePinned: false };
 const files = [];
 
 for (let i = 0; i < args.length; i++) {
@@ -59,6 +62,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--no-color') opts.color = false;
   else if (a === '--pay-to') opts.payTo = args[++i];
   else if (a === '--signing-key') opts.signingKey = args[++i];
+  else if (a === '--require-pinned') opts.requirePinned = true;
   else if (a === '--dir') {
     const dir = args[++i];
     if (!dir) fail('--dir needs a directory');
@@ -253,15 +257,12 @@ function check(doc) {
     // A signature is only a claim about *who signed* if the verifier pinned the
     // key itself. Checking against the key carried in the claim proves only that
     // the bytes were not altered since that key signed them — not that the key
-    // belongs to the seller (§5.5.7 / §7.3). Say which one happened.
-    result.signature = c.checks.signature
-      ? (opts.signingKey ? 'verified' : 'verified_against_claim_key_only')
-      : 'failed';
-    if (!opts.signingKey || c.notMeasured.length) {
-      result.summary.notMeasured = [
-        ...(c.notMeasured ?? []),
-        ...(!opts.signingKey ? ['signing_key_pinned'] : []),
-      ];
+    // belongs to the seller (§5.5.7 / §7.3). §7.3 names the outcome `not_pinned`;
+    // the library reports the same word, so a script reading either one can
+    // compare records without a translation table.
+    result.signature = c.signature;
+    if (c.notMeasured.length) {
+      result.summary.notMeasured = [...c.notMeasured];
     }
   } else if (opts.signingKey && built.signer.public_key !== opts.signingKey) {
     result.code = 'signer_not_the_expected_key';
@@ -322,8 +323,8 @@ function render(r, label, width) {
     if (r.note) lines.push(`      ${dim(r.note)}`);
     if (r.signature === 'absent') {
       lines.push(`      ${yellow('signature ABSENT — this is a constructor input, not a signed receipt')}`);
-    } else if (r.signature === 'verified_against_claim_key_only') {
-      lines.push(`      ${yellow('signature verified against the key IN THE CLAIM only — pin with --signing-key to verify who signed')}`);
+    } else if (r.signature === 'not_pinned') {
+      lines.push(`      ${yellow('signature not_pinned — verified against the key IN THE CLAIM only; pin with --signing-key to verify who signed (§7.3)')}`);
     } else {
       lines.push(`      ${dim(`signature ${r.signature}`)}`);
     }
@@ -400,4 +401,13 @@ if (opts.json) {
   void bold; void basename; void statSync;
 }
 
-process.exit(failed.length && !opts.example ? 1 : 0);
+// A PASS on an unpinned signature is a true statement about the record and a
+// useless one about the signer. Checking the exit code is the cheapest thing a
+// script does, so the policy has to be expressible there rather than only in
+// something the caller has to remember to parse.
+const unpinned = opts.requirePinned ? results.filter((r) => r.signature === 'not_pinned') : [];
+if (unpinned.length && !opts.json && !opts.quiet) {
+  process.stdout.write(`${red(`${unpinned.length} signature(s) not pinned — --require-pinned was asked for`)}` + '\n');
+}
+
+process.exit((failed.length || unpinned.length) && !opts.example ? 1 : 0);

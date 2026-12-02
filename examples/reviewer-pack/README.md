@@ -23,8 +23,8 @@ constructible, and the verifier says why instead of accepting it.
 ```bash
 # 1. no key pinned — self-consistent, but silent about *who* signed
 npx sycee-verify receipt-3-signed.json
-#    signature verified against the key IN THE CLAIM only
-#    not measured: signing_key_pinned
+#    signature not_pinned — verified against the key IN THE CLAIM only
+#    not measured: signature_signer_pinned
 
 # 2. pin the key this pack documents — now it is a statement about the signer
 npx sycee-verify --signing-key ed25519:MCowBQYDK2VwAyEAX9Be270FQZjpmYUW8bHGiQHo1Us4fI8LOo6JV5XV_Lw receipt-3-signed.json
@@ -35,8 +35,15 @@ npx sycee-verify --signing-key ed25519:MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAA
 #    FAIL claim_invalid — signer: public key does not match the expected key
 ```
 
+`not_pinned` is §7.3's own word for case 1, and the library returns the same one, so a
+script that re-checks a claim with `verifyClaim` gets no different an answer from the CLI.
+
 Change any byte of the signed row and case 2 fails with `signature: ed25519 verification
-failed`. `receipt-1` and `receipt-2` carry no `signature` field and print
+failed`.
+
+If you only read the exit code, add `--require-pinned`: case 1 then exits 1, because a pass on
+an unpinned signature is a true statement about the record and no statement at all about the
+signer. `receipt-1` and `receipt-2` carry no `signature` field and print
 `signature ABSENT — this is a constructor input, not a signed receipt`; on those, pinning a
 key only compares the key named in the row, it cannot verify what was never signed.
 
