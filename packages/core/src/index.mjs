@@ -12,6 +12,15 @@
  */
 
 import { SIGNATURE_TRUST, NOT_PINNED_WARNING } from './signature-trust.mjs';
+import {
+  attemptIdentity as attemptIdentityFn,
+  attemptIdentityPreimage,
+  checkAttemptIdentity,
+  ATTEMPT_IDENTITY_SPEC,
+  IDENTITY_MEMBERS,
+  ATTEMPT_IDENTITY_VECTORS,
+  isAttemptIdentity,
+} from './attempt-identity.mjs';
 
 import {
   createHash,
@@ -303,17 +312,27 @@ export function settlementConsistency({ deliveryStatus = 'delivered', settlement
  * to the seller (§5.5.7). §7.3 makes the wording a MUST: that case is reported as
  * `signatureTrust: 'not_pinned'`, never as `'verified'`, and never as a clean L1.
  *
+ * Pass `request` — the ingress fields the identity was frozen from — to turn
+ * `attempt_identity` from a number into a checkable claim. Without it the field
+ * is unmeasured, and the result says so rather than counting it as verified.
+ *
  * @param {{ now?: number, maxSkewMs?: number, requireSettled?: boolean, allowUnpaidDelivery?: boolean,
- *           signingPublicKey?: string }} [opts]
- * @returns {{ valid: boolean, errors: string[], warnings: string[], level: 'L0'|'L1'|'invalid',
+ *           signingPublicKey?: string, request?: Record<string, string> }} [opts]
+ * @returns {{ valid: boolean, errors: string[], warnings: string[], notMeasured: string[],
+ *            level: 'L0'|'L1'|'invalid', signatureTrust: string,
  *            settlement: { status: string, finalized: boolean, consistency: string } }}
  */
 export function verifyVSR(envelope, opts = {}) {
   const errors = [];
   const warnings = [];
+  // What the verifier could not check, as distinct from what passed. A caller
+  // reading only `valid` otherwise cannot tell "checked and fine" from "not
+  // checked" — the same distinction §7.3 draws for signatures, applied to every
+  // rule that needs an input the record does not carry.
+  const notMeasured = [];
 
   if (!envelope || typeof envelope !== 'object') {
-    return { valid: false, errors: ['envelope: not an object'], warnings, level: 'invalid' };
+    return { valid: false, errors: ['envelope: not an object'], warnings, notMeasured, level: 'invalid', signatureTrust: SIGNATURE_TRUST.ABSENT };
   }
 
   const { vsr, signature } = /** @type {any} */ (envelope);
@@ -418,6 +437,20 @@ export function verifyVSR(envelope, opts = {}) {
     }
   }
 
+  // --- attempt identity (§4/§5) -----------------------------------------
+  // The identity is frozen at ingress by the side that saw the request. A
+  // verifier that was given those fields can check that the recorded value is
+  // one they could have produced — otherwise the field is a 64-character number
+  // that any producer can fill in, and two rows about different attempts look
+  // like two rows about the same one.
+  const identity = checkAttemptIdentity({
+    claimed: vsr.attempt_identity,
+    request: opts.request ?? null,
+    hash: sha256,
+  });
+  if (!identity.ok) errors.push(`attempt_identity: ${identity.code} — ${identity.detail}`);
+  if (identity.code === 'not_measured') notMeasured.push('attempt_identity_rederived');
+
   // --- signature --------------------------------------------------------
   // `signatureTrust` says what the check actually established (§7.3):
   //   'verified'   — checked against a key the caller supplied: who signed
@@ -478,6 +511,10 @@ export function verifyVSR(envelope, opts = {}) {
     valid: errors.length === 0,
     errors,
     warnings,
+    notMeasured,
+    // The canonical form the verdict was computed over, so a caller can read the
+    // fields it is judging (consumed, settlement) without parsing the input again.
+    vsr,
     level,
     signatureTrust,
     settlement: {
@@ -553,6 +590,35 @@ export function freshnessSeconds(deliveredAt, consumedAt) {
 
 export { SIGNATURE_TRUST, SIGNATURE_TRUST_VALUES, isSignatureTrust, NOT_PINNED_WARNING } from './signature-trust.mjs';
 
+/**
+ * The identity of a request, hashed with this module's SHA-256.
+ *
+ * §4 freezes one identity per attempt at ingress; the settle row and the refusal
+ * row both resolve to it. That only holds if there is one mapping, so this is a
+ * thin binding over `attempt-identity.mjs` rather than a second implementation.
+ *
+ * @param {Record<string, string>} input the ingress fields
+ * @returns {string} `sha256:<64 hex>`
+ */
+export function attemptIdentity(input) {
+  return attemptIdentityFn(input, sha256);
+}
+
+// The attempt-identity mapping, from its own module: `refusal.mjs` imports this
+// file, so importing the mapping back through it would be a cycle.
+//
+// `attemptIdentity` is bound to this module's SHA-256 rather than defaulting to
+// it, so callers cannot accidentally hash with something else — the mapping is
+// only reproducible if every producer hashes the same pre-image the same way.
+export {
+  attemptIdentityPreimage,
+  checkAttemptIdentity,
+  isAttemptIdentity,
+  ATTEMPT_IDENTITY_SPEC,
+  IDENTITY_MEMBERS,
+  ATTEMPT_IDENTITY_VECTORS,
+} from './attempt-identity.mjs';
+
 export {
   REFUSAL_SCHEMA_VERSION,
   REFUSAL_REASONS,
@@ -576,9 +642,6 @@ export {
   signingKeyCheck,
   finalityCheck,
   classifyRepeat,
-  attemptIdentity,
-  ATTEMPT_IDENTITY_SPEC,
-  IDENTITY_MEMBERS,
   presentationOrdinal,
   refusalRow,
   signRefusal,

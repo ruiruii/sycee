@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### The other three rules get the same treatment
+
+The signature contract covered one rule. Three more were in the same shape — checked in
+one place and not in the next — and none of them had a test that would notice a producer
+joining without applying the rule.
+
+- **The evidence ceiling had two ceilings and the verifier applied one.** `refusalRow`
+  refuses a class that exceeds the reason's ceiling *and* a class that exceeds the
+  reproducible ceiling (`transfer_leg_failed` closes at `issuer_asserted` however strong
+  the reason code looks). `verifyClaim` only checked the first, so a `transfer_leg_failed`
+  row claiming `chain_verifiable` could not be built but verified cleanly once edited and
+  re-signed — the one record an issuer actually produces. The contract test now walks every
+  reason × every class through both producers and fails on any disagreement.
+- **`settled ≠ consumed` is now asserted rather than assumed.** A settled, delivered row
+  whose `consumed` is `no` is a valid record and has to say so; `unknown` never becomes
+  `yes`; a `yes` with no `consumed_by` is reported as an assertion. These were computed
+  before and never checked as a set, so a producer could drop one of them silently.
+- **Attempt identity is re-derivable.** The mapping was implemented once, inside the
+  producer that froze it, and no verifier could check the recorded value: `verifyVSR`
+  accepted any 64-hex string and `verifyClaim` did not look. An identity nobody can
+  re-derive is a number, and two rows about different attempts read as two rows about the
+  same one. `packages/core/src/attempt-identity.mjs` now holds the mapping, the published
+  pre-image, and three vectors carrying both the pre-image string and the digest — so a
+  second implementation in another language reproduces them or is a different mapping.
+  `verifyVSR` and `verifyClaim` take `request` and report `attempt_identity_rederived` in
+  `notMeasured` when it is not supplied.
+
+`verifyVSR` also gains `notMeasured` and returns the `vsr` it judged, so a caller can read
+the field a verdict was computed over instead of parsing the input again.
+
+The contract file is now four sections over the same three inputs; 32 tests, and each was
+checked by re-injecting the defect it exists to catch.
+
+314 JS tests (up 28), 22 Python, 76/76, docs parity.
+
 ### One rule, five producers, and a test that fails when they disagree
 
 §7.3 states a MUST: a verifier that pins no key reports `not_pinned`, never `verified`.

@@ -1,5 +1,10 @@
 /**
- * The signature contract, checked across every producer at once.
+ * The four contracts, checked across every producer at once.
+ *
+ *   1. signature trust — what a signature check established (§5.5.7 / §7.3)
+ *   2. evidence ceiling — a record may not claim more than its reason supports
+ *   3. settled ≠ consumed — a payment fact is not a delivery fact (§5.1)
+ *   4. attempt identity — one attempt, one identity, frozen at ingress (§4/§5)
  *
  * Why this file exists
  * --------------------
@@ -13,6 +18,14 @@
  * fix would cover it, and the next review would find the one next to it. Every
  * individual unit test passed the whole time, because each module was internally
  * correct; nothing asserted that the modules agreed.
+ *
+ * The same shape held for the other three rules. Each was checked somewhere and
+ * not somewhere else: the evidence ceiling was enforced by the constructor and by
+ * `verifyClaim` but nothing stated that both had to agree; `settled ≠ consumed`
+ * was checked by `linkReceipts` and by no single-envelope path at all; attempt
+ * identity was validated in `refusalRow` and never in `verifyVSR`, and the
+ * request-to-identity mapping existed only in JavaScript, so a Python verifier
+ * could not re-derive an identity even in principle.
  *
  * So the unit tests were never the missing piece. The missing piece was a test
  * that fails when the set of producers changes without the rule being applied to
@@ -46,6 +59,12 @@ import {
   refusalRow,
   SIGNATURE_TRUST,
   SIGNATURE_TRUST_VALUES,
+  REASON_CEILING,
+  EVIDENCE_ORDER,
+  reproducibleCeiling,
+  attemptIdentity,
+  attemptIdentityPreimage,
+  ATTEMPT_IDENTITY_VECTORS,
 } from '@sycee/core';
 import { linkReceipts } from '@sycee/agent-sdk';
 
@@ -253,4 +272,287 @@ test('every exported verify* function is registered above', () => {
     [],
     `entry point(s) not covered by the contract test:\n  ${entryPoints.join('\n  ')}`,
   );
+});
+
+/* ================================================================== *
+ * 2. settled ≠ consumed — a payment fact is not a delivery fact (§5.1)
+ *
+ * A record can honestly say "the payment settled" and just as honestly say "the
+ * bytes were never referenced". Both are facts; neither implies the other. The
+ * failure this section is written against is the opposite: a producer that lets
+ * one imply the other — an accepted, settled, delivered row whose `consumed` is
+ * `no` reported as an ordinary success, or a `consumed: yes` count published
+ * without the deliveries behind it.
+ * ================================================================== */
+
+function accepted({ consumed, consumedBy, withConsumedAt = true }) {
+  const keys = generateKeyPair();
+  return signVSR(
+    buildVSR({
+      protocol: 'x402',
+      resourceId: 'contract.resource',
+      proofHash: sha256('contract-proof'),
+      redeemCount: 1,
+      redeemResources: ['contract.resource'],
+      publicKey: keys.publicKey,
+      agentId: 'contract:test',
+      keyId: 'contract-key',
+      role: 'merchant',
+      completeness: 'unilateral_merchant',
+      settlementStatus: 'settled',
+      consumed,
+      ...(consumedBy ? { consumedBy } : {}),
+      ...(withConsumedAt ? {} : { consumedAt: undefined }),
+    }),
+    keys.privateKey,
+  );
+}
+
+const CONSUMED_PRODUCERS = [
+  { name: 'verifyVSR', run: (env) => verifyVSR(env), field: (r) => r.vsr.result.consumed, warnings: (r) => r.warnings, level: (r) => r.level },
+];
+
+for (const p of CONSUMED_PRODUCERS) {
+  test(`${p.name}: settled and consumed=no is a valid record and says so out loud`, () => {
+    const r = p.run(accepted({ consumed: 'no' }));
+    assert.equal(r.valid, true, 'a paid-but-unconsumed delivery is not a malformed record');
+    assert.equal(p.field(r), 'no', 'the payment fact must not rewrite the delivery fact');
+    assert.ok(
+      p.warnings(r).some((w) => w.includes('idle spend')),
+      'the combination has to be named, or a caller reads "settled" and assumes delivery landed',
+    );
+  });
+
+  test(`${p.name}: settled and consumed unknown stays unknown, never yes`, () => {
+    const r = p.run(accepted({ consumed: 'unknown' }));
+    assert.equal(p.field(r), 'unknown');
+    assert.notEqual(p.field(r), 'yes', 'unknown is the absence of evidence, not a weaker yes');
+  });
+
+  test(`${p.name}: consumed=yes without consumed_by is flagged as an assertion`, () => {
+    const r = p.run(accepted({ consumed: 'yes' }));
+    assert.ok(
+      p.warnings(r).some((w) => w.includes('assertion, not attestation')),
+      'a yes with nothing behind it is the claim this rule exists to mark',
+    );
+  });
+
+  test(`${p.name}: consumed=yes with consumed_by is attested, and not flagged`, () => {
+    const r = p.run(accepted({ consumed: 'yes', consumedBy: ['ctx-1'] }));
+    assert.ok(
+      !r.warnings.some((w) => w.includes('assertion, not attestation')),
+      'evidence present means the warning must not fire',
+    );
+  });
+}
+
+test('linkReceipts: a settled pair with no consumption evidence is not presented as one that consumed', () => {
+  const p = signedPair();
+  const link = linkReceipts(p.merchant, p.agent);
+  // The pair verifies, but "complete" is about the two artifacts, not about the
+  // bytes having been referenced downstream.
+  assert.equal(link.complete, true);
+  const consumedFlags = [p.merchant.vsr.result.consumed, p.agent.vsr.result.consumed];
+  assert.ok(consumedFlags.every((c) => c !== 'yes'), 'the fixture must not smuggle a consumed=yes in');
+});
+
+/* ================================================================== *
+ * 3. The evidence ceiling — a record may not claim more than its reason
+ *    supports, and the constructor and the verifier must agree on where the
+ *    ceiling is (§5.4 / §6.1)
+ * ================================================================== */
+
+const CEILING_PRODUCERS = [
+  {
+    name: 'refusalRow (constructor)',
+    at: 'build',
+    run: (reason, cls) => {
+      try {
+        refusalRow(rowInput(reason, cls));
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, message: String(err.message) };
+      }
+    },
+  },
+  {
+    name: 'verifyClaim (verifier)',
+    at: 'verify',
+    run: (reason, cls) => {
+      // Built at a legal class, then raised and re-signed: this is the record an
+      // issuer produces when it edits its own history, not a constructor input.
+      const built = refusalRow(rowInput(reason, 'issuer_asserted'));
+      built.evidence_class = cls;
+      const claim = exportClaim(signRefusal(built, CLAIM_KEYS.privateKey));
+      const r = verifyClaim(claim);
+      return { ok: r.valid, message: r.errors.join('; ') };
+    },
+  },
+];
+
+const CLAIM_KEYS = generateKeyPair();
+
+function rowInput(reason, evidenceClass) {
+  return {
+    decision: 'refused',
+    reason,
+    attemptIdentity: `sha256:${'3f1c'.repeat(16)}`,
+    settlement: (REASON_SETTLEMENT_SAMPLE[reason] ?? 'unknown'),
+    evidenceClass,
+    resourceId: 'contract.resource',
+    protocol: 'x402',
+    signingPublicKey: CLAIM_KEYS.publicKey,
+  };
+}
+
+// The settlement each reason is allowed to claim, so the fixture isolates the
+// ceiling rather than tripping the settlement rule as well.
+const REASON_SETTLEMENT_SAMPLE = {
+  commercial_refusal: 'not_submitted',
+  risk_policy_rejected: 'not_submitted',
+  invalid_signature: 'not_submitted',
+  wrong_amount: 'not_submitted',
+  wrong_recipient: 'not_submitted',
+  malformed_payload: 'not_submitted',
+  duplicate_payment: 'settled',
+  nonce_already_used: 'settled',
+  authorization_expired: 'not_submitted',
+  authorization_not_yet_valid: 'not_submitted',
+  insufficient_funds: 'not_submitted',
+  facilitator_timeout: 'unknown',
+  internal_error: 'unknown',
+  transfer_leg_failed: 'unknown',
+  replay_already_settled: 'settled',
+  replay_in_flight: 'pending',
+  could_not_compare: 'unknown',
+};
+
+for (const p of CEILING_PRODUCERS) {
+  for (const [reason, ceiling] of [
+    ['commercial_refusal', 'issuer_asserted'],
+    ['invalid_signature', 'client_verifiable'],
+    ['duplicate_payment', 'chain_verifiable'],
+  ]) {
+    const above = reason === 'commercial_refusal' ? 'chain_verifiable'
+      : reason === 'invalid_signature' ? 'chain_verifiable'
+        : 'independently_witnessed';
+
+    test(`${p.name}: ${reason} may claim ${ceiling} and not ${above}`, () => {
+      assert.equal(p.run(reason, ceiling).ok, true, `${ceiling} is the ceiling, so it must pass`);
+      const refused = p.run(reason, above);
+      assert.equal(refused.ok, false, `${above} exceeds the ceiling for ${reason}`);
+      assert.match(refused.message, /ceiling/i, 'the rejection has to name the ceiling, not just say no');
+    });
+  }
+}
+
+test('the constructor and the verifier put the ceiling in the same place, for every reason', () => {
+  const disagreements = [];
+  for (const reason of Object.keys(REASON_CEILING)) {
+    // The effective ceiling is not always the table's: a reason whose causal
+    // claim rests on an unattributable leg closes at `issuer_asserted` however
+    // strong its reason code looks (`transfer_leg_failed`). Asked rather than
+    // re-derived here, because a third copy of that rule in a test is a third
+    // place for it to drift.
+    const { ceiling } = reproducibleCeiling(reason, 'issuer_asserted');
+    const ci = EVIDENCE_ORDER.indexOf(ceiling);
+    for (const cls of EVIDENCE_ORDER) {
+      const expected = EVIDENCE_ORDER.indexOf(cls) <= ci;
+      const built = CEILING_PRODUCERS[0].run(reason, cls).ok;
+      const verified = CEILING_PRODUCERS[1].run(reason, cls).ok;
+      if (built !== expected) disagreements.push(`constructor ${reason}/${cls}: ${built}, expected ${expected} (ceiling ${ceiling})`);
+      if (verified !== expected) disagreements.push(`verifyClaim ${reason}/${cls}: ${verified}, expected ${expected} (ceiling ${ceiling})`);
+    }
+  }
+  assert.deepEqual(disagreements, [], `ceilings disagree:\n  ${disagreements.join('\n  ')}`);
+});
+
+/* ================================================================== *
+ * 4. Attempt identity — frozen at ingress, re-derivable by a verifier
+ *
+ * Before this section the mapping lived only inside the producer that froze it,
+ * and no verifier could check the recorded value at all: `verifyVSR` accepted
+ * any 64-character hex string and `verifyClaim` did not look. An identity that
+ * nobody can re-derive is a number, and two rows about different attempts read
+ * as two rows about the same one.
+ * ================================================================== */
+
+test('the mapping reproduces its published vectors', () => {
+  const wrong = ATTEMPT_IDENTITY_VECTORS.filter((v) => attemptIdentity(v.request) !== v.expect);
+  assert.deepEqual(
+    wrong.map((v) => v.label),
+    [],
+    'a second implementation in any language reproduces these or it is a different mapping',
+  );
+});
+
+test('the pre-image is published, not just the digest', () => {
+  const wrong = ATTEMPT_IDENTITY_VECTORS.filter((v) => attemptIdentityPreimage(v.request) !== v.preimage);
+  assert.deepEqual(wrong.map((v) => v.label), [], 'the join order and separator are part of the mapping');
+});
+
+test('one member differing by one character changes the identity', () => {
+  const base = ATTEMPT_IDENTITY_VECTORS[0];
+  const changed = { ...base.request, amount: '0.010001' };
+  assert.notEqual(attemptIdentity(changed), base.expect);
+});
+
+test('verifyVSR checks the recorded identity when the request is supplied', () => {
+  const right = {
+    method: 'POST', origin: 'https://api.example.com', path: '/search', query: 'q=x402',
+    payTo: '0x1234567890abcdef1234567890abcdef12345678', asset: 'USDC', network: 'base',
+    amount: '0.010000', scheme: 'exact',
+  };
+  const wrong = { ...right, path: '/other' };
+  const keys = generateKeyPair();
+  const env = signVSR(
+    buildVSR({
+      protocol: 'x402', resourceId: 'contract.resource', proofHash: sha256('p'), redeemCount: 1,
+      redeemResources: ['contract.resource'], publicKey: keys.publicKey, agentId: 'a', keyId: 'k',
+      role: 'merchant', completeness: 'unilateral_merchant',
+    }),
+    keys.privateKey,
+  );
+  env.vsr.attempt_identity = attemptIdentity(right);
+  // Re-sign so the only thing the verifier can object to is the identity.
+  const resigned = signVSR(env.vsr, keys.privateKey);
+
+  const matched = verifyVSR(resigned, { request: right });
+  assert.ok(!matched.errors.some((e) => e.startsWith('attempt_identity')), 'the right request must not be rejected');
+
+  const mismatched = verifyVSR(resigned, { request: wrong });
+  assert.equal(mismatched.valid, false, 'an identity the request cannot produce is not an identity');
+  assert.ok(mismatched.errors.some((e) => e.startsWith('attempt_identity')));
+});
+
+test('without the request, the identity is reported as not measured — not as verified', () => {
+  const keys = generateKeyPair();
+  const env = signVSR(
+    buildVSR({
+      protocol: 'x402', resourceId: 'contract.resource', proofHash: sha256('p'), redeemCount: 1,
+      redeemResources: ['contract.resource'], publicKey: keys.publicKey, agentId: 'a', keyId: 'k',
+      role: 'merchant', completeness: 'unilateral_merchant',
+    }),
+    keys.privateKey,
+  );
+  const r = verifyVSR(env);
+  assert.ok(
+    r.notMeasured.includes('attempt_identity_rederived'),
+    'a check that did not happen must appear in notMeasured, or `valid` reads as "checked and fine"',
+  );
+});
+
+test('verifyClaim rejects an identity the request cannot produce', () => {
+  const built = refusalRow(rowInput('duplicate_payment', 'chain_verifiable'));
+  const claim = exportClaim(signRefusal(built, CLAIM_KEYS.privateKey));
+  const right = {
+    method: 'POST', origin: 'https://api.example.com', path: '/search', query: 'q=x402',
+    payTo: '0x1234567890abcdef1234567890abcdef12345678', asset: 'USDC', network: 'base',
+    amount: '0.010000', scheme: 'exact',
+  };
+  // The fixture's identity is a placeholder, so every request is a mismatch; the
+  // point is that a supplied request turns the field into a checkable claim.
+  const r = verifyClaim(claim, { request: right });
+  assert.equal(r.valid, false);
+  assert.ok(r.errors.some((e) => e.includes('attempt_identity')), 'the error has to name the field');
 });

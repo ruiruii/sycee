@@ -26,6 +26,12 @@
 import { sign as ed25519Sign, verify as ed25519Verify } from 'node:crypto';
 import { SIGNATURE_TRUST } from './signature-trust.mjs';
 import {
+  attemptIdentity,
+  checkAttemptIdentity,
+  ATTEMPT_IDENTITY_SPEC,
+  IDENTITY_MEMBERS,
+} from './attempt-identity.mjs';
+import {
   canonicalJSON,
   generateKeyPair,
   loadPrivateKey,
@@ -652,34 +658,12 @@ export function classifyRepeat({ priorCount, priorSettlement, priorStatusKnown =
  *          empty are the same case (x402 §5.5)
  * @returns {string} `sha256:<hex>`
  */
-export const ATTEMPT_IDENTITY_SPEC = 'sycee/attempt/v1';
-
-export const IDENTITY_MEMBERS = ['method', 'origin', 'path', 'query', 'payTo', 'asset', 'network', 'amount', 'scheme'];
-
-export function attemptIdentity(input) {
-  if (input === null || typeof input !== 'object') {
-    throw new TypeError('attemptIdentity: an object of request fields is required');
-  }
-  const parts = [];
-  for (const member of IDENTITY_MEMBERS) {
-    const value = member === 'query' ? (input.query ?? '') : input[member];
-    if (typeof value !== 'string') {
-      throw new TypeError(
-        `attemptIdentity: ${member}_required — expected a string, got ${JSON.stringify(value)}`,
-      );
-    }
-    if (value === '' && member !== 'query') {
-      throw new TypeError(`attemptIdentity: ${member}_required — must not be empty`);
-    }
-    if (value.includes('|')) {
-      // The separator cannot appear in a member, or two different requests could
-      // compose to the same string.
-      throw new TypeError(`attemptIdentity: ${member}_contains_separator — '|' is reserved`);
-    }
-    parts.push(value);
-  }
-  return sha256([ATTEMPT_IDENTITY_SPEC, ...parts].join('|'));
-}
+/**
+ * The mapping itself lives in `attempt-identity.mjs`, because `index.mjs` also
+ * verifies records and cannot import this module without a cycle. Re-exported
+ * here so the existing import sites keep working.
+ */
+export { ATTEMPT_IDENTITY_SPEC, IDENTITY_MEMBERS, attemptIdentity, checkAttemptIdentity };
 
 /**
  * The presentation ordinal, as a row field. Two presentations of one request share
@@ -1002,7 +986,9 @@ export function exportClaim(envelope, opts = {}) {
  * a comparison that did not happen is not a comparison that succeeded.
  *
  * @param {any} claim
- * @param {{payTo?: string, signingPublicKey?: string}} [opts]
+ * @param {{payTo?: string, signingPublicKey?: string, request?: Record<string, string>}} [opts]
+ *        `request` is the set of ingress fields the identity was supposed to be
+ *        frozen from; supplying it turns the recorded identity into a checkable claim.
  */
 export function verifyClaim(claim, opts = {}) {
   const errors = [];
@@ -1039,10 +1025,22 @@ export function verifyClaim(claim, opts = {}) {
   if (refusal.decision === 'refused') {
     if (!REFUSAL_REASONS[refusal.reason]) {
       errors.push(`reason: unknown ${String(refusal.reason)}`);
-    } else if (!withinCeiling(refusal.evidence_class, refusal.reason)) {
-      errors.push(
-        `evidence_class: ${refusal.evidence_class} exceeds the ceiling for ${refusal.reason} (${ceilingFor(refusal.reason)})`,
-      );
+    } else {
+      // Two ceilings, and the verifier has to apply both. `withinCeiling` asks
+      // whether the reason code allows the class; `reproducibleCeiling` asks the
+      // narrower question the constructor asks — whether the row's causal claim
+      // rests on a leg no third party can attribute to one attempt, which closes
+      // the record at `issuer_asserted` however strong the reason code is.
+      // Checking only the first let a `transfer_leg_failed` row claim
+      // `chain_verifiable` at verify time while `refusalRow` refused to build it.
+      if (!withinCeiling(refusal.evidence_class, refusal.reason)) {
+        errors.push(
+          `evidence_class: ${refusal.evidence_class} exceeds the ceiling for ${refusal.reason} (${ceilingFor(refusal.reason)})`,
+        );
+      } else {
+        const rc = reproducibleCeiling(refusal.reason, refusal.evidence_class);
+        if (!rc.ok) errors.push(`evidence_class: ${rc.reason}`);
+      }
     }
     checks.evidenceWithinCeiling = !errors.some((e) => e.startsWith('evidence_class'));
   }
@@ -1086,6 +1084,18 @@ export function verifyClaim(claim, opts = {}) {
   if (opts.signingPublicKey && refusal.signer?.public_key !== opts.signingPublicKey) {
     errors.push('signer: public key does not match the expected key');
   }
+
+  // §4/§5: the identity is frozen at ingress. A verifier that was given the
+  // request fields can check that the recorded identity is one those fields
+  // could have produced — the difference between an identity and a number.
+  const ai = checkAttemptIdentity({
+    claimed: refusal.attempt_identity,
+    request: opts.request ?? null,
+    hash: sha256,
+  });
+  if (!ai.ok) errors.push(`attempt_identity: ${ai.code} — ${ai.detail}`);
+  if (ai.code === 'not_measured') notMeasured.push('attempt_identity_rederived');
+  checks.attemptIdentityMatches = ai.code === 'matches';
 
   // §7.3: "A verifier that pins no key MUST report the signature as `not_pinned`,
   // not `verified`." This is the half §5.5.7 names, and it applies to the library
