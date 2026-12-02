@@ -253,15 +253,15 @@ def verify_claim(
 
     if decision == "refused":
         reason = refusal.get("reason")
-        if reason not in REFUSAL_REASONS:
+        if reason is None:
+            errors.append("reason: required when decision = refused")
+        elif reason not in REFUSAL_REASONS:
             errors.append(f"reason: unknown {reason!r}")
         else:
             ok, code, ceiling, detail = reproducible_ceiling(reason, refusal.get("evidence_class"))
             if not ok:
                 errors.append(f"evidence_class: {detail}")
             checks["evidenceWithinCeiling"] = ok
-        if refusal.get("reason") is None:
-            errors.append("reason: required when decision = refused")
 
     # ---- settlement and finality (§5.5.1, §5.5.3) -----------------------
     settlement = refusal.get("settlement")
