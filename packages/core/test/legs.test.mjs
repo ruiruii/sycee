@@ -16,6 +16,7 @@ import {
   LEG_SETTLEMENT,
   legSettlementCheck,
   ceilingFor,
+  baseCeilingFor,
 } from '../src/index.mjs';
 
 const KEYS = generateKeyPair();
@@ -43,9 +44,12 @@ function row(over = {}) {
 
 test('transfer_leg_failed is in the closed set and closes at issuer_asserted when it claims the transfer executed', () => {
   assert.ok(REFUSAL_REASONS.transfer_leg_failed, 'the reason must be in the closed vocabulary');
-  // the base ceiling allows chain_verifiable, because both legs are public
-  assert.equal(ceilingFor('transfer_leg_failed'), 'chain_verifiable');
-  // but a row cannot actually get there — see the repro test below
+  // The base ceiling allows chain_verifiable, because both legs are public —
+  // §15.3's "base ceiling". What a row may claim is the narrowed value, and
+  // `ceilingFor` returns that one: reading the base as the answer was the bug.
+  assert.equal(baseCeilingFor('transfer_leg_failed'), 'chain_verifiable');
+  assert.equal(ceilingFor('transfer_leg_failed'), 'issuer_asserted');
+  // and a row still cannot get there
   assert.throws(
     () => row({ evidenceClass: 'chain_verifiable' }),
     /not_reproducible/,
@@ -64,8 +68,10 @@ test('the two legs and their four states are closed vocabularies', () => {
  * ---------------------------------------------------------------- */
 
 test('the canonical reject: authorization executed, transfer reverted, class chain_verifiable', () => {
-  // the reason's base ceiling permits chain_verifiable, because both legs are public
-  assert.equal(ceilingFor('transfer_leg_failed'), 'chain_verifiable');
+  // The base ceiling permits chain_verifiable, because both legs are public.
+  // The claimable ceiling does not, and that is the number a producer must read.
+  assert.equal(baseCeilingFor('transfer_leg_failed'), 'chain_verifiable');
+  assert.equal(ceilingFor('transfer_leg_failed'), 'issuer_asserted');
   // and the row still cannot get there: the transfer leg has no per-attempt marker
   assert.throws(
     () => row({ evidenceClass: 'chain_verifiable' }),

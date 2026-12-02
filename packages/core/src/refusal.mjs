@@ -55,7 +55,17 @@ export const REFUSAL_SCHEMA_VERSION = 'sycee/refusal/v0.2';
  * - `chain_verifiable`  — checkable against public ledger state.
  * - `issuer_asserted`   — only the issuer knows; the buyer must take its word.
  */
-export const REASON_CEILING = Object.freeze({
+/**
+ * The base ceiling: what a reason's own observation could support, before the
+ * reproducibility rule is applied (SPEC §15.3 calls this the "base ceiling").
+ *
+ * This is not what a row may claim. `transfer_leg_failed` sits here at
+ * `chain_verifiable` because both legs are public, and still may not claim it,
+ * because the transfer leg's marker is a balance change no third party can
+ * attribute to one attempt (§15.5). A producer that reads this table directly
+ * overclaims; ask `ceilingFor()` instead, which returns the claimable class.
+ */
+export const REASON_BASE_CEILING = Object.freeze({
   // the buyer holds the payload; it can re-check these itself
   invalid_signature: 'client_verifiable',
   wrong_amount: 'client_verifiable',
@@ -66,7 +76,7 @@ export const REASON_CEILING = Object.freeze({
   authorization_not_yet_valid: 'chain_verifiable',
   // A balance is ledger state, but this row carries no block reference, so the
   // balance it saw is not reproducible — only a similar one at a later block.
-  // The ceiling names what a row may claim, so it names the reachable class.
+  // The base is already the weakest class here; no narrowing rule is needed.
   insufficient_funds: 'issuer_asserted',
   duplicate_payment: 'chain_verifiable',
   nonce_already_used: 'chain_verifiable',
@@ -80,8 +90,8 @@ export const REASON_CEILING = Object.freeze({
   // The three repeat reasons live in the same weak class by the spec's table
   // (§6.1): a repeat claim is the seller's account of its own prior row, and no
   // outside party can re-read it. They are written out here rather than left to
-  // `ceilingFor`'s fallback, so that changing that default can never silently
-  // strengthen what a repeat row is allowed to claim.
+  // the fallback, so that changing that default can never silently strengthen
+  // what a repeat row is allowed to claim.
   replay_already_settled: 'issuer_asserted',
   replay_in_flight: 'issuer_asserted',
   could_not_compare: 'issuer_asserted',
@@ -314,6 +324,39 @@ export const DEPENDS_ON_EXECUTED = Object.freeze({
 });
 
 /**
+ * What a row may actually claim. This is the column SPEC §5.5.2 publishes, and
+ * the only ceiling a producer or verifier is allowed to consult.
+ *
+ * It is derived once, from the base table and the leg-attribution rule, rather
+ * than written out a second time. Written out, the two copies drifted: the base
+ * said `chain_verifiable` for `transfer_leg_failed`, the published table said
+ * `issuer_asserted`, and only one of the five producers applied the narrowing.
+ * A derived table cannot disagree with its own inputs.
+ */
+export const REASON_CEILING = Object.freeze(
+  Object.fromEntries(
+    Object.keys(REASON_BASE_CEILING).map((reason) => [reason, claimableCeiling(reason)]),
+  ),
+);
+
+/** Base ceiling, narrowed by whether the reason's causal claim is attributable. */
+function claimableCeiling(reason) {
+  const dependedOn = DEPENDS_ON_EXECUTED[reason] ?? [];
+  const unattributable = dependedOn.filter((leg) => UNATTRIBUTABLE_LEGS.includes(leg));
+  return unattributable.length > 0
+    ? 'issuer_asserted'
+    : (REASON_BASE_CEILING[reason] ?? 'issuer_asserted');
+}
+
+/**
+ * The intermediate value §15.3 names. Exported so a reader can see the two
+ * inputs to `REASON_CEILING` separately; producers want `ceilingFor`.
+ */
+export function baseCeilingFor(reason) {
+  return REASON_BASE_CEILING[reason] ?? 'issuer_asserted';
+}
+
+/**
  * Can a third party reproduce the observation behind this claim?
  *
  * A reason reaches its own ceiling unless it relies on a leg whose executed
@@ -336,21 +379,34 @@ export function reproducibleCeiling(reason, evidenceClass) {
   // the one observation no third party can attribute to a single attempt.
   const dependedOn = DEPENDS_ON_EXECUTED[reason] ?? [];
   const unattributable = dependedOn.filter((leg) => UNATTRIBUTABLE_LEGS.includes(leg));
-  const ceiling = unattributable.length > 0 ? 'issuer_asserted' : ceilingFor(reason);
+  // One source of truth: the claimable table already contains the narrowing this
+  // function used to apply a second time. Re-deriving it here is what let the
+  // constructor and the verifier disagree about `transfer_leg_failed`.
+  const ceiling = ceilingFor(reason);
 
   const ci = EVIDENCE_ORDER.indexOf(evidenceClass);
-  if (ci < 0) return { ok: false, ceiling, reason: 'evidence class is not in the enum' };
-  if (ci > EVIDENCE_ORDER.indexOf(ceiling)) {
-    const why = unattributable.length > 0
-      ? THE_UNATTRIBUTED_BALANCE
-      : `no leg this reason relies on is unattributable, so its ceiling is ${ceiling}`;
-    return {
-      ok: false,
-      ceiling,
-      reason: `${evidenceClass} exceeds a reproducible ceiling of ${ceiling}: ${why}`,
-    };
+  if (ci < 0) {
+    return { ok: false, code: 'unknown_evidence_class', ceiling, reason: 'evidence class is not in the enum' };
   }
-  return { ok: true, ceiling };
+  if (ci > EVIDENCE_ORDER.indexOf(ceiling)) {
+    // The unattributable-leg case keeps the sentence §15.5 quotes; every other
+    // overclaim is the plain ceiling breach it is, and saying "reproducible"
+    // there would invent a second rule for the reader to reconcile.
+    return unattributable.length > 0
+      ? {
+        ok: false,
+        code: 'not_reproducible',
+        ceiling,
+        reason: `${evidenceClass} exceeds a reproducible ceiling of ${ceiling}: ${THE_UNATTRIBUTED_BALANCE}`,
+      }
+      : {
+        ok: false,
+        code: 'evidence_above_ceiling',
+        ceiling,
+        reason: `${evidenceClass} exceeds the ceiling for ${reason} (${ceiling})`,
+      };
+  }
+  return { ok: true, code: 'within_ceiling', ceiling };
 }
 
 /** The sentence that carries the whole argument, kept in one place. */
@@ -490,10 +546,10 @@ export function ceilingFor(reason) {
  * @returns {boolean} true when `cls` is no stronger than the reason allows
  */
 export function withinCeiling(cls, reason) {
-  const ci = EVIDENCE_ORDER.indexOf(cls);
-  const li = EVIDENCE_ORDER.indexOf(ceilingFor(reason));
-  if (ci < 0) return false;
-  return ci <= li;
+  // Defined through the structured check rather than beside it. Two comparisons
+  // of the same two values is how the constructor and the verifier came to
+  // disagree while both looked right.
+  return reproducibleCeiling(reason, cls).ok;
 }
 
 /**
@@ -745,16 +801,18 @@ export function refusalRow(input) {
   if (!k.ok) throw new TypeError(`refusalRow: ${k.code} — ${k.detail}`);
 
   // An accepted row asserts no reason; a refused row's class is capped by its
-  // reason. A caller may lower the class, never raise it.
-  // Default to the reproducible ceiling, not the reason's base ceiling: a row that
-  // picks its own default would be claiming more than anyone can check, by omission.
-  const claimed = decision === 'refused'
-    ? (input.evidenceClass ?? reproducibleCeiling(reason, ceilingFor(reason)).ceiling)
-    : null;
-  if (decision === 'refused' && !withinCeiling(claimed, reason)) {
-    throw new TypeError(
-      `refusalRow: evidence_above_ceiling — ${claimed} exceeds the ceiling for ${reason} (${ceilingFor(reason)})`,
-    );
+  // reason. A caller may lower the class, never raise it. The default is the
+  // claimable ceiling: a row that picks its own default would be claiming more
+  // than anyone can check, by omission.
+  const claimed = decision === 'refused' ? (input.evidenceClass ?? ceilingFor(reason)) : null;
+  if (decision === 'refused') {
+    // One gate, one message. There used to be two checks here — "within the
+    // reason's ceiling" and then "within the reproducible ceiling" — and the
+    // second was the only one that knew about `transfer_leg_failed`.
+    const ceilingCheck = reproducibleCeiling(reason, claimed);
+    if (!ceilingCheck.ok) {
+      throw new TypeError(`refusalRow: ${ceilingCheck.code} — ${ceilingCheck.reason}`);
+    }
   }
 
   // A cause needs the observation that cause requires, and the class needs to be
@@ -778,10 +836,6 @@ export function refusalRow(input) {
     const ls = legSettlementCheck({ legs: input.legs, settlement });
     if (!ls.ok) {
       throw new TypeError(`refusalRow: ${ls.code} — ${ls.detail}`);
-    }
-    const reproducible = reproducibleCeiling(reason, claimed);
-    if (!reproducible.ok) {
-      throw new TypeError(`refusalRow: not_reproducible — ${reproducible.reason}`);
     }
   }
 
@@ -1026,21 +1080,12 @@ export function verifyClaim(claim, opts = {}) {
     if (!REFUSAL_REASONS[refusal.reason]) {
       errors.push(`reason: unknown ${String(refusal.reason)}`);
     } else {
-      // Two ceilings, and the verifier has to apply both. `withinCeiling` asks
-      // whether the reason code allows the class; `reproducibleCeiling` asks the
-      // narrower question the constructor asks — whether the row's causal claim
-      // rests on a leg no third party can attribute to one attempt, which closes
-      // the record at `issuer_asserted` however strong the reason code is.
-      // Checking only the first let a `transfer_leg_failed` row claim
-      // `chain_verifiable` at verify time while `refusalRow` refused to build it.
-      if (!withinCeiling(refusal.evidence_class, refusal.reason)) {
-        errors.push(
-          `evidence_class: ${refusal.evidence_class} exceeds the ceiling for ${refusal.reason} (${ceilingFor(refusal.reason)})`,
-        );
-      } else {
-        const rc = reproducibleCeiling(refusal.reason, refusal.evidence_class);
-        if (!rc.ok) errors.push(`evidence_class: ${rc.reason}`);
-      }
+      // One comparison, the same function the constructor calls. The verifier
+      // used to run two checks and the constructor three, in different orders;
+      // `transfer_leg_failed` + `chain_verifiable` passed the first of each and
+      // was stopped by the second — which only the verifier had been taught.
+      const rc = reproducibleCeiling(refusal.reason, refusal.evidence_class);
+      if (!rc.ok) errors.push(`evidence_class: ${rc.reason}`);
     }
     checks.evidenceWithinCeiling = !errors.some((e) => e.startsWith('evidence_class'));
   }

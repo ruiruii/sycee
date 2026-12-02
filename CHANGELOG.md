@@ -2,6 +2,77 @@
 
 ## Unreleased
 
+### The spec becomes a test input, and Python becomes a verifier
+
+Two gaps were left open after the previous round, and both were structural rather
+than missing lines of code.
+
+**Python could not check anything the contract was about.** It verified VSR
+envelopes, and nothing else: no refusal claims, no attempt identity, no evidence
+ceiling. A comment in `attempt-identity.mjs` claimed the Python verifier "runs the
+same vectors from `attempt-identity.json`" — there was no such file, and no code
+that would have read it. That sentence is now true, and it took more than a file:
+
+- `python/sycee_verify/attempt_identity.py` implements §5.5.4 from the text,
+  including the rule that an absent `query` holds its position rather than
+  shifting every later member.
+- `python/sycee_verify/refusal.py` verifies portable claims: signature, both
+  ceilings, repeat-reason settlement, finality, recorded legs, signer/payee
+  separation, and identity re-derivation. `not_measured` is reported separately
+  and never counted as a pass.
+- `--claim`, `--require-pinned`, `--pay-to`, `--request`, `--json` were added to
+  the CLI. Python tests: **40** (was 22).
+
+**The consistency tests had a blind spot: two implementations wrong the same
+way.** The fix is an oracle that comes from outside both of them. `SPEC.md` and
+`specs/extensions/refusal-row.md` are parsed at test time by
+`conformance/spec-parity/test/spec-parity.test.mjs`, which is now part of
+`npm test` rather than a script someone remembers to run. It compares, in both
+directions:
+
+| table | checked against |
+|---|---|
+| §5.5.2 reason → evidence class | `REASON_CEILING` |
+| §15 closed set (17 reasons) | `REFUSAL_REASONS` keys, exactly |
+| §15 repeat-reason settlement | `REASON_SETTLEMENT` |
+| §5.5.4 identity composition | `IDENTITY_MEMBERS`, order included |
+| §6.1.1 settlement × delivery | `settlementConsistency` |
+
+It found a defect on its first run, and it was one no consistency test could
+have found: **`absent` + `failed` was reported as `incomplete` by both
+implementations.** §6.1.1 says the pair is coherent — nothing settled, nothing
+served. The JavaScript and Python functions had the same early return, so every
+cross-check between them passed. Both are fixed, and the matrix is now asserted
+from the table.
+
+**The evidence ceiling was itself a rule with two answers.** `REASON_CEILING` held
+the base class, `ceilingFor()` returned it, and `reproducibleCeiling()` narrowed
+it a second time — so a producer that called the first function got a different
+answer from one that called the second. The table is now derived once from the
+base plus the leg-attribution rule, `ceilingFor()` returns the claimable class,
+and `withinCeiling()` is defined through the same function. **`ceilingFor()`'s
+meaning changes** for `transfer_leg_failed`: `chain_verifiable` → `issuer_asserted`,
+which is what §5.5.2 always printed. The base value remains available as
+`baseCeilingFor()` / `REASON_BASE_CEILING` for readers of §15.3. This is why
+`@sycee/core` moves to **0.4.0**.
+
+**A mutation harness, because "the tests pass" is not "the tests would notice".**
+`tools/mutants.mjs` injects eleven rule-level changes — one table entry, one
+comparison, one default at a time — and requires the suite to go red. It runs the
+real files, restores them in a `finally`, and byte-compares afterwards. First
+run: **10/11 killed**, and the survivor was real — reverting Python's §6.1.1
+matrix changed nothing, because no Python test exercised `absent` + `failed`.
+The test was added, not the mutant removed. Second run: **11/11**.
+
+A cross-language differential (`npm run verify:parity`) runs both implementations
+over the twelve shared claims, pinned and unpinned — **24 runs** — and compares
+validity, failure codes, signature verdict and `not_measured` item by item.
+The claims and their verdicts live in `specs/fixtures/refusal-cases/` and are
+written from the spec, not generated from either verifier.
+
+Totals this round: **340 JS tests** (was 314), **40 Python** (was 22),
+76/76 refusal, docs parity, 24/24 parity runs, 11/11 mutants.
+
 ### The other three rules get the same treatment
 
 The signature contract covered one rule. Three more were in the same shape — checked in

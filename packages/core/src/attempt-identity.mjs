@@ -15,8 +15,10 @@
  * So the mapping lives here, next to the vocabulary, and both `refusal.mjs` and
  * `index.mjs` import it. `ATTEMPT_IDENTITY_VECTORS` below is the written-down
  * half: fixed inputs with their expected identities. A second implementation in
- * any language reproduces those nine values or it is a different mapping. The
- * Python verifier runs the same vectors from `attempt-identity.json`.
+ * any language reproduces those values or it is a different mapping. They are
+ * published at `specs/fixtures/attempt-identity.json`, and the Python verifier
+ * reads that file rather than this one — the file is the contract, and
+ * `packages/core/test/vectors.test.mjs` fails if the two drift.
  */
 
 /** The mapping's version. It is part of every hash, so changing the mapping is visible. */

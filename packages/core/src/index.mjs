@@ -293,7 +293,14 @@ export function normalizeSettlement(wire) {
  * @returns {'ok'|'incomplete'|'contradiction'}
  */
 export function settlementConsistency({ deliveryStatus = 'delivered', settlementStatus = 'in_flight' }) {
-  if (settlementStatus === 'absent' && deliveryStatus === 'delivered') return 'contradiction';
+  // §6.1.1: `absent` is a statement about the payment, not about the delivery.
+  // With nothing settled and nothing fully served the pair is coherent; only
+  // `absent` + `delivered` contradicts it. The early `!== 'settled'` return used
+  // to swallow this case and call a coherent record "incomplete" — and the
+  // Python verifier had the same line, so no cross-implementation test noticed.
+  if (settlementStatus === 'absent') {
+    return deliveryStatus === 'delivered' ? 'contradiction' : 'ok';
+  }
   if (settlementStatus !== 'settled') return 'incomplete';
   return 'ok';
 }
@@ -616,6 +623,7 @@ export {
   isAttemptIdentity,
   ATTEMPT_IDENTITY_SPEC,
   IDENTITY_MEMBERS,
+  IDENTITY_SEPARATOR,
   ATTEMPT_IDENTITY_VECTORS,
 } from './attempt-identity.mjs';
 
@@ -623,6 +631,8 @@ export {
   REFUSAL_SCHEMA_VERSION,
   REFUSAL_REASONS,
   REASON_CEILING,
+  REASON_BASE_CEILING,
+  baseCeilingFor,
   EVIDENCE_ORDER,
   DECISIONS,
   SETTLEMENT_STATES,

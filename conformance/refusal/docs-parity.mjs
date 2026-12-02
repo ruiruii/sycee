@@ -28,7 +28,6 @@ import {
   REASON_CEILING,
   REFUSAL_REASONS,
   ceilingFor,
-  reproducibleCeiling,
 } from '../../packages/core/src/refusal.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -279,13 +278,10 @@ else {
  * 3. Ceilings: prose §5 and SPEC §5.5.2 vs REASON_CEILING
  * ------------------------------------------------------------------ */
 
-// §5's ceiling column is the class a row may claim; the code's REASON_CEILING is
-// the base ceiling before reproducibility is applied. They differ on purpose for
-// `transfer_leg_failed`, so that one is compared where it is decided (§15.5).
-
-// The prose column names what a row may claim, so the code side is the ceiling
-// after reproducibility is applied — not the base ceiling, which is allowed to be
-// higher for a reason whose observation no third party can attribute.
+// Both the prose column and REASON_CEILING now name the class a row may claim.
+// The base ceiling (§15.3) lives in REASON_BASE_CEILING and is an input to the
+// derived table, not a second answer: keeping two answers is what let the
+// constructor and the verifier disagree about `transfer_leg_failed`.
 const specRows = tablesAfter(spec, ['reason', 'evidence_class']).find((t) => t.header[1] === 'reason')?.rows
 if (!specRows) fail('SPEC.md', 'no table with columns "reason" and "evidence_class"')
 else {
@@ -297,9 +293,8 @@ else {
       fail('ceiling', `SPEC §5.5.2 lists "${name}" but REASON_CEILING has no entry`)
       continue
     }
-    const final = reproducibleCeiling(name, ceilingFor(name)).ceiling
-    if (final !== claimed) {
-      fail('ceiling', `${name}: SPEC §5.5.2 says ${claimed}, the constructor can claim ${final}`)
+    if (ceilingFor(name) !== claimed) {
+      fail('ceiling', `${name}: SPEC §5.5.2 says ${claimed}, the constructor can claim ${ceilingFor(name)}`)
     }
   }
 }

@@ -562,9 +562,15 @@ def _check_semantics(
 
 
 def settlement_consistency(delivery_status: str, settlement_status: str) -> str:
-    """Classify the (§6.1.1) pair: ok | incomplete | contradiction."""
-    if settlement_status == "absent" and delivery_status == "delivered":
-        return "contradiction"
+    """Classify the (§6.1.1) pair: ok | incomplete | contradiction.
+
+    ``absent`` is a statement about the payment, so it only contradicts a
+    delivery claim when bytes were claimed as delivered. The earlier version
+    returned ``incomplete`` for every non-settled state, which called
+    ``absent`` + ``failed`` — nothing settled, nothing served — unproven.
+    """
+    if settlement_status == "absent":
+        return "contradiction" if delivery_status == "delivered" else "ok"
     if settlement_status != "settled":
         return "incomplete"
     return "ok"

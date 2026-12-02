@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/**
+ * Mutation check: does the test suite notice when a rule stops being true?
+ *
+ * A passing suite proves the code does what the tests expect. It does not prove
+ * the tests expect the right thing — and it certainly does not prove they would
+ * notice a change. This script changes one rule at a time and requires the suite
+ * to go red. A mutant that survives is a rule with no test standing behind it.
+ *
+ * The mutants are deliberately of the kind that a consistent refactor produces:
+ * a table entry, a comparison, a default. They are applied to the real files,
+ * the relevant suite is run, and the file is restored in a `finally` — followed
+ * by a byte comparison, so a crash mid-run cannot leave a mutant in the tree.
+ *
+ * A mutation applied to *both* implementations at once is the interesting case:
+ * every consistency test still passes, and only the spec-table test notices.
+ * Mutants 1, 2 and 6 are that shape.
+ */
+
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs'];
+const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
+const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
+
+const mutants = [
+  {
+    id: 'js-ceiling-narrowing-dropped',
+    rule: '§15.5: transfer_leg_failed closes at issuer_asserted',
+    file: 'packages/core/src/refusal.mjs',
+    find: "const UNATTRIBUTABLE_LEGS = Object.freeze(['transfer']);",
+    replace: 'const UNATTRIBUTABLE_LEGS = Object.freeze([]);',
+    run: NODE,
+  },
+  {
+    id: 'js-ceiling-table-raised',
+    rule: '§5.5.2: commercial_refusal may not claim chain_verifiable',
+    file: 'packages/core/src/refusal.mjs',
+    find: "  commercial_refusal: 'issuer_asserted',",
+    replace: "  commercial_refusal: 'chain_verifiable',",
+    run: NODE,
+  },
+  {
+    id: 'js-repeat-settlement-changed',
+    rule: '§5.5.3: replay_in_flight claims pending',
+    file: 'packages/core/src/refusal.mjs',
+    find: "  replay_in_flight: ['pending'],",
+    replace: "  replay_in_flight: ['settled'],",
+    run: NODE,
+  },
+  {
+    id: 'js-finality-check-removed',
+    rule: '§5.5.1: pending settlement may not be final',
+    file: 'packages/core/src/refusal.mjs',
+    find: "  if (settlement === 'pending' && final) {",
+    replace: '  if (false) {',
+    run: NODE,
+  },
+  {
+    id: 'js-identity-order-swapped',
+    rule: '§5.5.4: the member order is part of the mapping',
+    file: 'packages/core/src/attempt-identity.mjs',
+    find: "  'method', 'origin', 'path', 'query', 'payTo', 'asset', 'network', 'amount', 'scheme',",
+    replace: "  'method', 'origin', 'path', 'query', 'asset', 'payTo', 'network', 'amount', 'scheme',",
+    run: NODE,
+  },
+  {
+    id: 'js-settlement-matrix-reverted',
+    rule: '§6.1.1: absent + failed is coherent, not incomplete',
+    file: 'packages/core/src/index.mjs',
+    find: `  if (settlementStatus === 'absent') {
+    return deliveryStatus === 'delivered' ? 'contradiction' : 'ok';
+  }
+  if (settlementStatus !== 'settled') return 'incomplete';`,
+    replace: `  if (settlementStatus === 'absent' && deliveryStatus === 'delivered') return 'contradiction';
+  if (settlementStatus !== 'settled') return 'incomplete';`,
+    run: NODE,
+  },
+  {
+    id: 'js-unpinned-reported-verified',
+    rule: '§7.3: an unpinned check is not_pinned, never verified',
+    file: 'packages/core/src/refusal.mjs',
+    find: '      ? SIGNATURE_TRUST.VERIFIED\n      : SIGNATURE_TRUST.NOT_PINNED;',
+    replace: '      ? SIGNATURE_TRUST.VERIFIED\n      : SIGNATURE_TRUST.VERIFIED;',
+    run: NODE,
+  },
+  {
+    id: 'py-ceiling-narrowing-dropped',
+    rule: '§15.5, second implementation',
+    file: 'python/sycee_verify/refusal.py',
+    find: '_UNATTRIBUTABLE_LEGS = ("transfer",)',
+    replace: '_UNATTRIBUTABLE_LEGS = ()',
+    run: PY,
+  },
+  {
+    id: 'py-settlement-matrix-reverted',
+    rule: '§6.1.1, second implementation',
+    file: 'python/sycee_verify/verify.py',
+    find: `    if settlement_status == "absent":
+        return "contradiction" if delivery_status == "delivered" else "ok"
+    if settlement_status != "settled":
+        return "incomplete"`,
+    replace: `    if settlement_status == "absent" and delivery_status == "delivered":
+        return "contradiction"
+    if settlement_status != "settled":
+        return "incomplete"`,
+    run: PY,
+  },
+  {
+    id: 'py-identity-skips-empty-member',
+    rule: '§5.5.4: an absent query holds its position',
+    file: 'python/sycee_verify/attempt_identity.py',
+    find: `        if value == "" and member != "query":
+            raise AttemptIdentityError(f"{member}_required: must not be empty")`,
+    replace: `        if value == "" and member != "query":
+            raise AttemptIdentityError(f"{member}_required: must not be empty")
+        if value == "":
+            continue`,
+    run: PY_IDENTITY,
+  },
+  {
+    id: 'py-unpinned-reported-verified',
+    rule: '§7.3, second implementation',
+    file: 'python/sycee_verify/refusal.py',
+    find: '            signature_trust = "not_pinned"',
+    replace: '            signature_trust = "verified"',
+    run: PY,
+  },
+];
+
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+
+function run(command) {
+  const [program, ...args] = command;
+  const result = spawnSync(program, args, {
+    cwd: ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONPATH: join(ROOT, 'python') },
+  });
+  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+}
+
+const results = [];
+
+for (const mutant of mutants) {
+  const path = join(ROOT, mutant.file);
+  const original = readFileSync(path, 'utf8');
+  const before = digest(original);
+  const hits = original.split(mutant.find).length - 1;
+  if (hits !== 1) {
+    results.push({ ...mutant, outcome: 'BAD MUTANT', note: `pattern matched ${hits} times, expected 1` });
+    continue;
+  }
+
+  try {
+    writeFileSync(path, original.replace(mutant.find, mutant.replace));
+    const { status, output } = run(mutant.run);
+    const killed = status !== 0;
+    results.push({
+      ...mutant,
+      outcome: killed ? 'killed' : 'SURVIVED',
+      note: killed ? 'the suite went red' : 'no test noticed — this rule is unguarded',
+    });
+  } finally {
+    writeFileSync(path, original);
+    if (digest(readFileSync(path, 'utf8')) !== before) {
+      throw new Error(`${mutant.file} was not restored; refusing to continue`);
+    }
+  }
+}
+
+const width = Math.max(...results.map((r) => r.id.length));
+for (const r of results) {
+  console.log(`${r.outcome.padEnd(12)} ${r.id.padEnd(width)}  ${r.rule}`);
+  if (r.outcome !== 'killed') console.log(`${' '.repeat(13)}${r.note}`);
+}
+
+const survived = results.filter((r) => r.outcome !== 'killed');
+console.log(`\n${results.length - survived.length}/${results.length} mutants killed`);
+if (survived.length) {
+  console.log('\nA surviving mutant is a rule nobody tests. Add the test; do not delete the mutant.');
+  process.exit(1);
+}
