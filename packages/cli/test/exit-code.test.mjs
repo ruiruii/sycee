@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * The CLI's exit code is a rule, not an implementation detail.
+ *
+ * A script that calls `sycee-verify` does not parse its prose — it reads
+ * `$?`. So the `--require-pinned` policy has to be expressible in the exit
+ * code, and a test has to stand behind that fact. Before this file, the CLI
+ * suite only checked that the bundled vectors stay in sync; the exit-code rule
+ * was enforced by no test, which is how a wrong `exit 0` went unnoticed while
+ * every other suite stayed green.
+ *
+ * §7.3: a verifier that pins no key MUST report `not_pinned`, not `verified`.
+ * `--require-pinned` is the flag that turns that report into a non-zero exit,
+ * because "checked against the key inside the record" proves self-consistency
+ * and nothing about who signed.
+ */
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+const BIN = fileURLToPath(new URL('../bin/sycee-verify.mjs', import.meta.url));
+const CASES = fileURLToPath(new URL('../../../specs/fixtures/refusal-cases/', import.meta.url));
+
+const SIGNED = `${CASES}valid-wrong-amount.json`;
+const TAMPERED = `${CASES}tampered-signature.json`;
+const manifest = JSON.parse(readFileSync(`${CASES}manifest.json`, 'utf8'));
+
+function run(args) {
+  const result = spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8' });
+  return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+}
+
+test('an unpinned check exits 0 without the flag, and reports not_pinned', () => {
+  const r = run([SIGNED]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /not_pinned/, 'the report must name what it did not establish');
+});
+
+test('--require-pinned turns an unpinned check into exit 1', () => {
+  const r = run(['--require-pinned', SIGNED]);
+  assert.equal(r.status, 1, 'a check that established nothing about who signed must fail the policy');
+  assert.match(r.stdout, /not pinned/, 'the failure must say why');
+});
+
+test('--require-pinned --json still exits 1, and the JSON names not_pinned', () => {
+  const r = run(['--require-pinned', '--json', SIGNED]);
+  assert.equal(r.status, 1, 'the policy is the same whether a human or a script is reading');
+  const parsed = JSON.parse(r.stdout);
+  assert.equal(parsed[0].signature, 'not_pinned');
+});
+
+test('pinning the real key makes the same record pass --require-pinned', () => {
+  const r = run(['--require-pinned', '--signing-key', manifest.signer, SIGNED]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /verified/, 'pinning must change the outcome, not just the label');
+});
+
+test('a tampered signature still exits 1 regardless of the pin flag', () => {
+  const noFlag = run([TAMPERED]);
+  assert.equal(noFlag.status, 1, 'a broken signature is a failure with or without the policy');
+  const withFlag = run(['--require-pinned', TAMPERED]);
+  assert.equal(withFlag.status, 1);
+});

@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs'];
+const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
 const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
 const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
 
@@ -88,6 +88,14 @@ const mutants = [
     file: 'packages/core/src/refusal.mjs',
     find: '      ? SIGNATURE_TRUST.VERIFIED\n      : SIGNATURE_TRUST.NOT_PINNED;',
     replace: '      ? SIGNATURE_TRUST.VERIFIED\n      : SIGNATURE_TRUST.VERIFIED;',
+    run: NODE,
+  },
+  {
+    id: 'js-cli-require-pinned-exits-zero',
+    rule: '§7.3 CLI: --require-pinned turns an unpinned check into exit 1',
+    file: 'packages/cli/bin/sycee-verify.mjs',
+    find: "process.exit((failed.length || unpinned.length) && !opts.example ? 1 : 0);",
+    replace: "process.exit((failed.length) && !opts.example ? 1 : 0);",
     run: NODE,
   },
   {
