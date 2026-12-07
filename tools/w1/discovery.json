@@ -12,18 +12,12 @@
     }
   ],
   "total_listed": 150,
-  "distinct_origins": 73,
+  "distinct_origins": 77,
   "sellers": [
     {
       "origin": "https://agentres.dev",
       "resourceCount": 19,
       "sampleResource": "https://agentres.dev/api/account",
-      "facilitators": []
-    },
-    {
-      "origin": "https://api.onesource.io",
-      "resourceCount": 15,
-      "sampleResource": "https://api.onesource.io/api/chain/erc20-balance",
       "facilitators": []
     },
     {
@@ -33,15 +27,15 @@
       "facilitators": []
     },
     {
-      "origin": "https://api.aisa.one",
-      "resourceCount": 10,
-      "sampleResource": "https://api.aisa.one/apis/v2/agentmail/drafts/{draft_id}",
+      "origin": "https://www.api-xpay.com",
+      "resourceCount": 12,
+      "sampleResource": "https://www.api-xpay.com/x402/quote",
       "facilitators": []
     },
     {
-      "origin": "https://www.api-xpay.com",
-      "resourceCount": 9,
-      "sampleResource": "https://www.api-xpay.com/x402/quote",
+      "origin": "https://api.aisa.one",
+      "resourceCount": 10,
+      "sampleResource": "https://api.aisa.one/apis/v2/agentmail/drafts/{draft_id}",
       "facilitators": []
     },
     {
@@ -53,13 +47,25 @@
     {
       "origin": "https://agent.pocket.network",
       "resourceCount": 4,
-      "sampleResource": "https://agent.pocket.network/v1/agentsearch-web-search-v1",
+      "sampleResource": "https://agent.pocket.network/v1/table-extraction",
       "facilitators": []
     },
     {
       "origin": "https://x402.asterpay.io",
       "resourceCount": 4,
       "sampleResource": "https://x402.asterpay.io/v1/agent/deep-analysis/:address",
+      "facilitators": []
+    },
+    {
+      "origin": "https://api.kadec0.xyz",
+      "resourceCount": 3,
+      "sampleResource": "https://api.kadec0.xyz/v1/token-price",
+      "facilitators": []
+    },
+    {
+      "origin": "https://x402.telnyx.com",
+      "resourceCount": 3,
+      "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
       "facilitators": []
     },
     {
@@ -81,15 +87,39 @@
       "facilitators": []
     },
     {
+      "origin": "https://api.onesource.io",
+      "resourceCount": 2,
+      "sampleResource": "https://api.onesource.io/api/chain/block-number",
+      "facilitators": []
+    },
+    {
       "origin": "https://blockrun.ai",
       "resourceCount": 2,
       "sampleResource": "https://blockrun.ai/api/v1/chat/completions",
       "facilitators": []
     },
     {
+      "origin": "https://glim.sh",
+      "resourceCount": 2,
+      "sampleResource": "https://glim.sh/api/v1/twitter/search",
+      "facilitators": []
+    },
+    {
       "origin": "https://keyring-agent.blockchhub.link",
       "resourceCount": 2,
       "sampleResource": "https://keyring-agent.blockchhub.link/api/send-native",
+      "facilitators": []
+    },
+    {
+      "origin": "https://pro-api.coingecko.com",
+      "resourceCount": 2,
+      "sampleResource": "https://pro-api.coingecko.com/api/v3/x402/onchain/search/pools",
+      "facilitators": []
+    },
+    {
+      "origin": "https://stableenrich.dev",
+      "resourceCount": 2,
+      "sampleResource": "https://stableenrich.dev/api/fullenrich/people-search",
       "facilitators": []
     },
     {
@@ -102,12 +132,6 @@
       "origin": "https://x402.clashofcoins.com",
       "resourceCount": 2,
       "sampleResource": "https://x402.clashofcoins.com/shop/x402/buy",
-      "facilitators": []
-    },
-    {
-      "origin": "https://x402.telnyx.com",
-      "resourceCount": 2,
-      "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
       "facilitators": []
     },
     {
@@ -195,15 +219,27 @@
       "facilitators": []
     },
     {
+      "origin": "https://api.gadgethumans.com",
+      "resourceCount": 1,
+      "sampleResource": "https://api.gadgethumans.com/uuid",
+      "facilitators": []
+    },
+    {
       "origin": "https://api.hyperextend.xyz",
       "resourceCount": 1,
       "sampleResource": "https://api.hyperextend.xyz/v1/candles/BTC/1m/latest",
       "facilitators": []
     },
     {
-      "origin": "https://api.kadec0.xyz",
+      "origin": "https://api.justaname.id",
       "resourceCount": 1,
-      "sampleResource": "https://api.kadec0.xyz/v1/token-price",
+      "sampleResource": "https://api.justaname.id/ens/v2/resolve",
+      "facilitators": []
+    },
+    {
+      "origin": "https://api.nansen.ai",
+      "resourceCount": 1,
+      "sampleResource": "https://api.nansen.ai/api/v1/profiler/address/current-balance",
       "facilitators": []
     },
     {
@@ -225,6 +261,12 @@
       "facilitators": []
     },
     {
+      "origin": "https://app.fortiblox.com",
+      "resourceCount": 1,
+      "sampleResource": "https://app.fortiblox.com/api/tokens",
+      "facilitators": []
+    },
+    {
       "origin": "https://ax1-new.vercel.app",
       "resourceCount": 1,
       "sampleResource": "https://ax1-new.vercel.app/api/dashboard/q-verdict/resource",
@@ -240,12 +282,6 @@
       "origin": "https://cheaptokens.ai",
       "resourceCount": 1,
       "sampleResource": "https://cheaptokens.ai/api/buy",
-      "facilitators": []
-    },
-    {
-      "origin": "https://coingecko.use.x402atlas.com",
-      "resourceCount": 1,
-      "sampleResource": "https://coingecko.use.x402atlas.com/price",
       "facilitators": []
     },
     {
@@ -267,15 +303,15 @@
       "facilitators": []
     },
     {
-      "origin": "https://gas.apitoll.cloud",
+      "origin": "https://fundamental-scores-x402.onrender.com",
       "resourceCount": 1,
-      "sampleResource": "https://gas.apitoll.cloud/v1/base/gas",
+      "sampleResource": "https://fundamental-scores-x402.onrender.com/v1/sample",
       "facilitators": []
     },
     {
-      "origin": "https://glim.sh",
+      "origin": "https://gas.apitoll.cloud",
       "resourceCount": 1,
-      "sampleResource": "https://glim.sh/api/v1/twitter/search",
+      "sampleResource": "https://gas.apitoll.cloud/v1/base/gas",
       "facilitators": []
     },
     {
@@ -285,9 +321,9 @@
       "facilitators": []
     },
     {
-      "origin": "https://hyperliquid-predict.use.x402atlas.com",
+      "origin": "https://kronossignals.com",
       "resourceCount": 1,
-      "sampleResource": "https://hyperliquid-predict.use.x402atlas.com/outcomes",
+      "sampleResource": "https://kronossignals.com/api/v1/funding-extremes",
       "facilitators": []
     },
     {
@@ -309,21 +345,15 @@
       "facilitators": []
     },
     {
+      "origin": "https://news.apitoll.cloud",
+      "resourceCount": 1,
+      "sampleResource": "https://news.apitoll.cloud/v1/cointelegraph/news",
+      "facilitators": []
+    },
+    {
       "origin": "https://paid-md.hihat.workers.dev",
       "resourceCount": 1,
       "sampleResource": "https://paid-md.hihat.workers.dev/md",
-      "facilitators": []
-    },
-    {
-      "origin": "https://pool.linkrra.com",
-      "resourceCount": 1,
-      "sampleResource": "https://pool.linkrra.com/api/billing/x402/chat/completions",
-      "facilitators": []
-    },
-    {
-      "origin": "https://pro-api.coingecko.com",
-      "resourceCount": 1,
-      "sampleResource": "https://pro-api.coingecko.com/api/v3/x402/onchain/search/pools",
       "facilitators": []
     },
     {
@@ -345,33 +375,27 @@
       "facilitators": []
     },
     {
-      "origin": "https://scvd.store",
-      "resourceCount": 1,
-      "sampleResource": "https://scvd.store/api/buy/spot_check",
-      "facilitators": []
-    },
-    {
       "origin": "https://search.cyberwarex.com",
       "resourceCount": 1,
       "sampleResource": "https://search.cyberwarex.com/search",
       "facilitators": []
     },
     {
-      "origin": "https://skycast.clawca.sh",
+      "origin": "https://ssl.use.x402atlas.com",
       "resourceCount": 1,
-      "sampleResource": "https://skycast.clawca.sh/weather",
-      "facilitators": []
-    },
-    {
-      "origin": "https://stableenrich.dev",
-      "resourceCount": 1,
-      "sampleResource": "https://stableenrich.dev/api/fullenrich/people-search",
+      "sampleResource": "https://ssl.use.x402atlas.com/check",
       "facilitators": []
     },
     {
       "origin": "https://stableupload.dev",
       "resourceCount": 1,
       "sampleResource": "https://stableupload.dev/api/upload",
+      "facilitators": []
+    },
+    {
+      "origin": "https://tariffmonkee.com",
+      "resourceCount": 1,
+      "sampleResource": "https://tariffmonkee.com/paid/ping",
       "facilitators": []
     },
     {
@@ -393,6 +417,12 @@
       "facilitators": []
     },
     {
+      "origin": "https://wallet-services-poc-clean-mainnet.3hz-services.workers.dev",
+      "resourceCount": 1,
+      "sampleResource": "https://wallet-services-poc-clean-mainnet.3hz-services.workers.dev/fx-rate",
+      "facilitators": []
+    },
+    {
       "origin": "https://web.cyberwarex.com",
       "resourceCount": 1,
       "sampleResource": "https://web.cyberwarex.com/fetch",
@@ -402,12 +432,6 @@
       "origin": "https://websearch.use.x402atlas.com",
       "resourceCount": 1,
       "sampleResource": "https://websearch.use.x402atlas.com/search",
-      "facilitators": []
-    },
-    {
-      "origin": "https://wiki.use.x402atlas.com",
-      "resourceCount": 1,
-      "sampleResource": "https://wiki.use.x402atlas.com/summary",
       "facilitators": []
     },
     {
