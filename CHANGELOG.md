@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### One name for the signature verdict (review feedback, core 0.5.0)
+
+The reviewer's second pass listed three things; all three were already handled in
+0.4.0, but one of them only by half. "Same treatment as `verifyVSR`" is not just
+"report `not_pinned`" — it is "report it in the same field". `verifyVSR` and
+`linkReceipts` return `signatureTrust`; `verifyClaim` returned `signature`. The
+values agreed, the names did not, so a script that read `result.signatureTrust`
+got `undefined` on every claim and no test noticed — the contract test's regex
+listed `signature` as a valid spelling.
+
+- `verifyClaim` now returns `signatureTrust`. **Breaking** for library callers:
+  `@sycee/core` 0.5.0.
+- The CLI's `--json` output uses `signatureTrust` too, matching the library.
+- The contract test's vocabulary regex now accepts only `signatureTrust` and
+  `signature_trust`. A bare `signature:` is `claim.signature` (the base64url
+  bytes), not a verdict, so it is no longer a spelling of the outcome.
+- New test: `verifyClaim` and `verifyVSR` must name the verdict under the same
+  field. New mutant `js-verifyclaim-field-renamed` requires it; 14/14 killed.
+- `tools/parity.mjs` reads the new field. It failed first, which is the point.
+
+359 JS / 43 Python / 76-76 / docs / 24 parity runs / 14 mutants.
+
+## Earlier (0.4.0 and before)
+
+## Unreleased
+
 ### The spec becomes a test input, and Python becomes a verifier
 
 Two gaps were left open after the previous round, and both were structural rather

@@ -47,7 +47,7 @@ for (const item of manifest.cases) {
       );
     }
     assert.equal(
-      report.signature,
+      report.signatureTrust,
       item.expect.signatureTrust,
       `${item.file}: signature trust`,
     );
@@ -77,7 +77,7 @@ test('pinning the expected key reports verified; pinning another reports a failu
 
   const verified = verifyClaim(bytes, { ...item.opts, signingPublicKey: manifest.signer });
   assert.equal(verified.valid, true, verified.errors.join('; '));
-  assert.equal(verified.signature, 'verified');
+  assert.equal(verified.signatureTrust, 'verified');
 
   const other = verifyClaim(bytes, { ...item.opts, signingPublicKey: manifest.otherPayee });
   assert.equal(other.valid, false, 'a pin that names another key must fail, not warn');

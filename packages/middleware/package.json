@@ -9,7 +9,7 @@
     ".": "./src/index.mjs"
   },
   "dependencies": {
-    "@sycee/core": "^0.4.0"
+    "@sycee/core": "^0.5.0"
   },
   "files": [
     "src"

@@ -216,7 +216,7 @@ test('the not-measured verdict survives into the claim, as notMeasured', () => {
 
 test('a claim verified without a pinned key reports not_pinned, never verified', () => {
   const v = verifyClaim(exportClaim(signRefusal(row(), KEYS.privateKey)));
-  assert.equal(v.signature, 'not_pinned', '§7.3 names this outcome');
+  assert.equal(v.signatureTrust, 'not_pinned', '§7.3 names this outcome');
   assert.ok(v.notMeasured.includes('signature_signer_pinned'));
   assert.equal(v.checks.signatureResolvedByVerifier, false);
   assert.ok(
@@ -229,7 +229,7 @@ test('a claim verified against a pinned key reports verified', () => {
   const v = verifyClaim(exportClaim(signRefusal(row(), KEYS.privateKey)), {
     signingPublicKey: KEYS.publicKey,
   });
-  assert.equal(v.signature, 'verified');
+  assert.equal(v.signatureTrust, 'verified');
   assert.equal(v.checks.signatureResolvedByVerifier, true);
   assert.ok(!v.notMeasured.includes('signature_signer_pinned'));
 });
@@ -251,7 +251,7 @@ test('a claim edited after signing reports failed, not not_pinned', () => {
   claim.refusal.reason = 'commercial_refusal';
   const v = verifyClaim(claim, { signingPublicKey: KEYS.publicKey });
   assert.equal(v.valid, false);
-  assert.equal(v.signature, 'failed');
+  assert.equal(v.signatureTrust, 'failed');
 });
 
 test('a verifier that knows the payee can catch a key/payee collision', () => {

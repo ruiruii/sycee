@@ -150,7 +150,7 @@ const PRODUCERS = [
   {
     name: 'verifyClaim',
     source: 'packages/core/src/refusal.mjs',
-    produce: (_env, key) => verifyClaim(signedClaim(), key ? { signingPublicKey: key } : {}).signature,
+    produce: (_env, key) => verifyClaim(signedClaim(), key ? { signingPublicKey: key } : {}).signatureTrust,
   },
   {
     name: 'linkReceipts',
@@ -181,6 +181,21 @@ for (const p of PRODUCERS) {
     assert.equal(outcome, SIGNATURE_TRUST.VERIFIED);
   });
 }
+
+test('verifyClaim reports its verdict under the same field name as verifyVSR', () => {
+  // The reviewer's "one name" point (§7.3 / §5.5.7): a script that reads
+  // `signatureTrust` from verifyVSR must be able to read the same field from
+  // verifyClaim. Until this test existed, verifyClaim returned `signature`, so
+  // `result.signatureTrust` was `undefined` on every claim — silently.
+  const vsr = verifyVSR(signedEnvelope());
+  const claim = verifyClaim(signedClaim());
+  assert.ok('signatureTrust' in vsr, 'verifyVSR names the verdict signatureTrust');
+  assert.ok(
+    'signatureTrust' in claim,
+    `verifyClaim must name the verdict signatureTrust, not ${Object.keys(claim).filter((k) => k !== 'signatureTrust').join(', ')}`,
+  );
+  assert.equal(claim.signatureTrust, vsr.signatureTrust, 'and the two read the same on the same unpinned input');
+});
 
 test('linkReceipts refuses a pair when a pinned key did not sign it', () => {
   const p = signedPair();
@@ -224,10 +239,16 @@ function walk(dir, out = []) {
 }
 
 test('every signature outcome in the source is one of the four registered values', () => {
-  // The leading boundary matters: without it `invalid_signature: 'client_verifiable'`
-  // (a reason→ceiling entry) reads as a signature outcome, and the test reports a
-  // vocabulary violation that does not exist.
-  const pattern = /(?:^|[^\w.])(?:signatureTrust|signature_trust|signature)\s*[:=]\s*['"]([a-z_]+)['"]/gm;
+  // The field name is part of the vocabulary (§7.3 / §5.5.7). Until now this
+  // regex accepted `signature` as well, which let `verifyClaim` return a verdict
+  // under a different field name than `verifyVSR` while this test stayed green —
+  // the reviewer's "one name" point, written into the test that was meant to
+  // prevent it. A bare `signature:` is now `claim.signature`, the base64url
+  // bytes, not a verdict, so it is no longer a spelling of the outcome.
+  //
+  // The leading boundary still matters: without it `invalid_signature: ...`
+  // (a reason→ceiling entry) would read as a signature outcome.
+  const pattern = /(?:^|[^\w.])(?:signatureTrust|signature_trust)\s*[:=]\s*['"]([a-z_]+)['"]/gm;
   const offenders = [];
 
   for (const file of SCAN_ROOTS.flatMap((r) => walk(r))) {

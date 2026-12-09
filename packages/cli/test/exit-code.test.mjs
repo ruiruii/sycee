@@ -49,7 +49,7 @@ test('--require-pinned --json still exits 1, and the JSON names not_pinned', () 
   const r = run(['--require-pinned', '--json', SIGNED]);
   assert.equal(r.status, 1, 'the policy is the same whether a human or a script is reading');
   const parsed = JSON.parse(r.stdout);
-  assert.equal(parsed[0].signature, 'not_pinned');
+  assert.equal(parsed[0].signatureTrust, 'not_pinned');
 });
 
 test('pinning the real key makes the same record pass --require-pinned', () => {

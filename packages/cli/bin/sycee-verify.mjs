@@ -184,7 +184,7 @@ function check(doc) {
     const label = `vector ${doc.id ?? '(no id)'}`;
     if (want === 'REJECT') {
       if (inner.code === doc.expected.code) {
-        return { ...inner, against: label, code: null, detail: null, note: `rejected as ${doc.expected.code}, which is what the file states`, signature: 'absent' };
+        return { ...inner, against: label, code: null, detail: null, note: `rejected as ${doc.expected.code}, which is what the file states`, signatureTrust: 'absent' };
       }
       return {
         ...inner,
@@ -202,7 +202,7 @@ function check(doc) {
   }
 
   const { row: found, claim } = rowOf(doc);
-  const result = { file: null, against: null, code: null, detail: null, signature: 'absent', summary: null, note: null };
+  const result = { file: null, against: null, code: null, detail: null, signatureTrust: 'absent', summary: null, note: null };
 
   let input;
   if (found) {
@@ -253,7 +253,7 @@ function check(doc) {
       // is reported as such. `c.checks.signature` is a boolean about the bytes and
       // says nothing about pinning, so reading it here reported an unpinned check as
       // `verified` on any row that failed some other check.
-      result.signature = c.signature;
+      result.signatureTrust = c.signatureTrust;
       result.code = 'claim_invalid';
       result.detail = c.errors.join('; ');
       return result;
@@ -264,7 +264,7 @@ function check(doc) {
     // belongs to the seller (§5.5.7 / §7.3). §7.3 names the outcome `not_pinned`;
     // the library reports the same word, so a script reading either one can
     // compare records without a translation table.
-    result.signature = c.signature;
+    result.signatureTrust = c.signatureTrust;
     if (c.notMeasured.length) {
       result.summary.notMeasured = [...c.notMeasured];
     }
@@ -325,12 +325,12 @@ function render(r, label, width) {
     lines.push(`${green('PASS')}  ${label}`);
     lines.push(`      ${s.decision}${s.reason ? ` · ${s.reason}` : ''} · ${s.settlement} · ${s.final ? 'final' : 'not final'}${s.evidence_class ? ` · ${s.evidence_class}` : ''}`);
     if (r.note) lines.push(`      ${dim(r.note)}`);
-    if (r.signature === 'absent') {
+    if (r.signatureTrust === 'absent') {
       lines.push(`      ${yellow('signature ABSENT — this is a constructor input, not a signed receipt')}`);
-    } else if (r.signature === 'not_pinned') {
+    } else if (r.signatureTrust === 'not_pinned') {
       lines.push(`      ${yellow('signature not_pinned — verified against the key IN THE CLAIM only; pin with --signing-key to verify who signed (§7.3)')}`);
     } else {
-      lines.push(`      ${dim(`signature ${r.signature}`)}`);
+      lines.push(`      ${dim(`signature ${r.signatureTrust}`)}`);
     }
     if (s.notMeasured?.length) lines.push(`      ${yellow(`not measured: ${s.notMeasured.join(', ')}`)}`);
   }
@@ -373,7 +373,7 @@ if (opts.example) {
     try {
       doc = JSON.parse(readFileSync(f, 'utf8'));
     } catch (err) {
-      results.push({ file: f, code: 'unreadable', detail: String(err.message ?? err), summary: null, signature: 'absent' });
+      results.push({ file: f, code: 'unreadable', detail: String(err.message ?? err), summary: null, signatureTrust: 'absent' });
       continue;
     }
     const r = check(doc);
@@ -409,7 +409,7 @@ if (opts.json) {
 // useless one about the signer. Checking the exit code is the cheapest thing a
 // script does, so the policy has to be expressible there rather than only in
 // something the caller has to remember to parse.
-const unpinned = opts.requirePinned ? results.filter((r) => r.signature === 'not_pinned') : [];
+const unpinned = opts.requirePinned ? results.filter((r) => r.signatureTrust === 'not_pinned') : [];
 if (unpinned.length && !opts.json && !opts.quiet) {
   process.stdout.write(`${red(`${unpinned.length} signature(s) not pinned — --require-pinned was asked for`)}` + '\n');
 }

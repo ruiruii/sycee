@@ -1146,15 +1146,19 @@ export function verifyClaim(claim, opts = {}) {
   // not `verified`." This is the half §5.5.7 names, and it applies to the library
   // as much as to the CLI: a caller that re-checks a claim with the key carried
   // inside it has established self-consistency and nothing about who signed.
-  // `signature` is the spec's own word for the outcome, so a caller reads the same
-  // value whether it went through the library or the CLI.
+  //
+  // The field is `signatureTrust`, the same name `verifyVSR` and `linkReceipts`
+  // return, so a caller reads one field across every producer. It used to be
+  // `signature` here, which made the value agree with `verifyVSR` while the name
+  // did not — the reviewer's "one name" point. `claim.signature` (the envelope's
+  // base64url bytes) keeps its field name; only the verdict is renamed.
   checks.signatureResolvedByVerifier = Boolean(opts.signingPublicKey);
-  const signature = !signatureOk
+  const signatureTrust = !signatureOk
     ? SIGNATURE_TRUST.FAILED
     : opts.signingPublicKey
       ? SIGNATURE_TRUST.VERIFIED
       : SIGNATURE_TRUST.NOT_PINNED;
-  if (signature === SIGNATURE_TRUST.NOT_PINNED) {
+  if (signatureTrust === SIGNATURE_TRUST.NOT_PINNED) {
     notMeasured.push('signature_signer_pinned');
     // `valid` keeps its §6 meaning — the record is not malformed — but a caller
     // that only reads `valid` must not be able to mistake this for a pass, so the
@@ -1166,7 +1170,7 @@ export function verifyClaim(claim, opts = {}) {
     );
   }
 
-  return { valid: errors.length === 0, errors, warnings, notMeasured, checks, signature };
+  return { valid: errors.length === 0, errors, warnings, notMeasured, checks, signatureTrust };
 }
 
 /* ------------------------------------------------------------------ *

@@ -70,8 +70,8 @@ for (const item of manifest.cases) {
     if (jsCodes.join(',') !== pyCodes.join(',')) {
       differences.push(`${label}: codes [${jsCodes}] vs [${pyCodes}]`);
     }
-    if (js.signature !== py.signature_trust) {
-      differences.push(`${label}: signature ${js.signature} vs ${py.signature_trust}`);
+    if (js.signatureTrust !== py.signature_trust) {
+      differences.push(`${label}: signature ${js.signatureTrust} vs ${py.signature_trust}`);
     }
     if (jsMeasured.join(',') !== pyMeasured.join(',')) {
       differences.push(`${label}: not measured [${jsMeasured}] vs [${pyMeasured}]`);
