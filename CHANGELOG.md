@@ -26,7 +26,7 @@ place it had not been applied.
   which now checks that *every* signature-checking producer reports a trust
   verdict rather than a bare boolean.
 
-383 JS / 45 Python / 24 parity runs / 22 mutants.
+383 JS / 45 Python / 24 parity runs / 22 mutants. `@sycee/probe` is not on npm (the name is not publicly resolvable); install from the clone.
 
 ### Return shapes and declared scripts, held as gates (core 0.5.2)
 
