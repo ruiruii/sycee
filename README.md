@@ -36,8 +36,8 @@ git clone https://github.com/ruiruii/sycee.git
 cd sycee
 npm install
 npm run try                           # three receipts, one rule each — thirty seconds
-npm test                              # 272 tests
-npm run verify:py                     # the same 12 vectors, verified in Python
+npm test                              # 374 tests
+npm run verify:py                     # 12 VSR vectors, verified in the Python implementation
 node examples/bilateral-consumption.mjs
 ```
 

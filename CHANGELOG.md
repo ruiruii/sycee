@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Return shapes and declared scripts, held as gates (core 0.5.2)
+
+After fixing Romeo's pin finding, a self-audit asked a different question: why
+did a reader find it and the suite did not? Three answers, each now a check.
+
+**Fields that disappear on one path.** `verifyVSR` returned a different object
+when `vsr` was missing than on every other path — no `signatureTrust`, no
+`notMeasured`. `verifyClaim` omitted `signatureTrust` on all three malformed
+paths. Python reported `"absent"` in every one of those cases, so the two
+implementations disagreed about identical input. Both now return the same shape
+everywhere. New gate `conformance/shapes`: every public verifier must return one
+field set across malformed inputs, and the trust verdict must never be absent.
+
+**A script that had never worked.** `verify:l2` ran a single-envelope vector set
+at level L2, which does not exist — L2 is `linkReceipts`' verdict about a pair.
+The command failed every time it was run, and nothing noticed. Removed. New gate
+`conformance/scripts`: every declared script must exit 0 or be a written
+exemption; re-adding `verify:l2` turns it red.
+
+**Tests the default command never ran.** `npm test` covered 31 of 38 test files;
+seven under `examples/near-anchor` were outside it. Three of those run without
+any external dependency and were silently skipped — now included (11 tests).
+The four that need the `near-workspaces` sandbox have their own `test:near`.
+
+Also: `npm test` count in README was 272 (actual 374 at the time), and the line
+"the same 12 vectors, verified in Python" implied the Python side covered all 76
+when `verify:py` covers 12 VSR vectors. Both corrected.
+
+376 JS / 45 Python / 24 parity runs / 16 mutants / 3 shape + 2 script gates.
+
 ### A trust verdict that carries the pin mismatch (core 0.5.1)
 
 Romeo's third pass tested the published 0.5.0 and found a real one. `verifyClaim`

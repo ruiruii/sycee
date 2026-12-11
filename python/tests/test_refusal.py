@@ -260,6 +260,44 @@ class SettlementMatrixTests(unittest.TestCase):
         self.assertGreaterEqual(checked, 5, "the table parse lost rows")
 
 
+class ReportShapeTests(unittest.TestCase):
+    """Return shape is a contract, not a convenience.
+
+    0.5.2: the JavaScript verifyClaim and verifyVSR omitted `signatureTrust` on
+    some malformed-input paths, so a caller read `undefined` while this
+    implementation returned "absent" for the same input. The Python side was
+    already right because ClaimReport is a dataclass with defaults — these tests
+    hold that property, so a future hand-built early return cannot regress it.
+    """
+
+    def test_every_malformed_input_carries_a_trust_verdict(self):
+        for label, claim in [
+            ("None", None),
+            ("empty dict", {}),
+            ("refusal is a string", {"refusal": "x"}),
+            ("refusal is None", {"refusal": None}),
+            ("not a mapping", 42),
+        ]:
+            with self.subTest(label):
+                report = verify_claim(claim)
+                self.assertFalse(report.valid)
+                self.assertEqual(
+                    report.signature_trust,
+                    "absent",
+                    f"verify_claim({label}) must report absent, it reported {report.signature_trust!r}",
+                )
+
+    def test_malformed_input_has_the_same_fields_as_a_valid_one(self):
+        case = next(c for c in MANIFEST["cases"] if c["file"] == "valid-wrong-amount.json")
+        good = verify_claim(load_case(case["file"]), **opts_for(case))
+        bad = verify_claim(None)
+        self.assertEqual(
+            set(vars(good)),
+            set(vars(bad)),
+            "a malformed input must not return a narrower object than a valid one",
+        )
+
+
 class SignatureTrustTests(unittest.TestCase):
     """§7.3: checked against the record's own key is `not_pinned`, never `verified`."""
 

@@ -1,6 +1,6 @@
 {
   "name": "sycee",
-  "version": "0.3.0",
+  "version": "0.5.2",
   "private": true,
   "description": "Agent spend semantics: consumption and redemption counting for machine payments.",
   "license": "Apache-2.0",
@@ -10,12 +10,11 @@
     "examples/demo-merchant"
   ],
   "scripts": {
-    "test": "node --test packages/*/test/*.test.mjs conformance/*/test/*.test.mjs examples/demo-merchant/test/*.test.mjs",
+    "test": "node --test packages/*/test/*.test.mjs conformance/*/test/*.test.mjs examples/demo-merchant/test/*.test.mjs examples/near-anchor/test/hash.test.mjs examples/near-anchor/test/merkle.test.mjs examples/near-anchor/test/demo-page.test.mjs",
     "vectors": "node packages/conformance/src/cli.mjs gen-vectors",
     "verify": "node packages/conformance/src/cli.mjs verify --manifest conformance/vectors/valid-*.json conformance/vectors/invalid-*.json",
     "verify:l0": "node packages/conformance/src/cli.mjs verify --level=L0",
     "verify:l1": "node packages/conformance/src/cli.mjs verify --level=L1",
-    "verify:l2": "node packages/conformance/src/cli.mjs verify --level=L2",
     "demo": "node examples/walkthrough.mjs",
     "demo:refusal": "node examples/refusal-walkthrough.mjs",
     "demo:merchant": "node examples/demo-merchant/src/dev-server.mjs",
@@ -28,7 +27,9 @@
     "verify:receipt": "node bin/sycee-verify.mjs",
     "test:examples": "node examples/walkthrough.mjs && node examples/bilateral-consumption.mjs && node examples/buyer-reconcile.mjs && node examples/refusal-walkthrough.mjs",
     "verify:parity": "node tools/parity.mjs",
-    "verify:mutants": "node tools/mutants.mjs"
+    "verify:mutants": "node tools/mutants.mjs",
+    "test:near": "node --test examples/near-anchor/test/cli.test.mjs examples/near-anchor/test/e2e.test.mjs examples/near-anchor/test/sandbox.test.mjs examples/near-anchor/test/security.test.mjs",
+    "verify:shapes": "node --test conformance/shapes/test/shapes.test.mjs"
   },
   "bin": {
     "sycee-verify": "./bin/sycee-verify.mjs",

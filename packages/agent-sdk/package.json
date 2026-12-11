@@ -1,6 +1,6 @@
 {
   "name": "@sycee/agent-sdk",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Buyer-side (agent runtime) instrumentation for consumption evidence and freshness, with co-signed receipts.",
   "license": "Apache-2.0",
   "type": "module",

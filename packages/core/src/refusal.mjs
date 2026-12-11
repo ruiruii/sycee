@@ -1050,7 +1050,19 @@ export function verifyClaim(claim, opts = {}) {
   const notMeasured = [];
   const refusal = claim?.refusal;
   if (!refusal || typeof refusal !== 'object') {
-    return { valid: false, errors: ['claim: missing refusal'], warnings, notMeasured, checks: {} };
+    // Every path returns the same fields. The Python verifier reports
+    // `signature_trust = "absent"` here; this used to omit the key entirely, so
+    // a caller reading it got `undefined` in JS and `absent` in Python for the
+    // same malformed input (0.5.2 audit finding). There is nothing to verify,
+    // which is exactly what `absent` names.
+    return {
+      valid: false,
+      errors: ['claim: missing refusal'],
+      warnings,
+      notMeasured,
+      checks: {},
+      signatureTrust: SIGNATURE_TRUST.ABSENT,
+    };
   }
   if (refusal.schema_version !== REFUSAL_SCHEMA_VERSION) {
     errors.push(`schema_version: expected ${REFUSAL_SCHEMA_VERSION}, got ${String(refusal.schema_version)}`);

@@ -344,7 +344,11 @@ export function verifyVSR(envelope, opts = {}) {
 
   const { vsr, signature } = /** @type {any} */ (envelope);
   if (!vsr || typeof vsr !== 'object') {
-    return { valid: false, errors: ['vsr: missing or not an object'], warnings, level: 'invalid' };
+    // Same shape as every other early return. A caller reads `signatureTrust`
+    // across all producers; leaving it off one path made the field `undefined`
+    // here and `absent` in the Python verifier, so the two implementations
+    // disagreed about the same malformed input (0.5.2 audit finding).
+    return { valid: false, errors: ['vsr: missing or not an object'], warnings, notMeasured, level: 'invalid', signatureTrust: SIGNATURE_TRUST.ABSENT };
   }
 
   // --- structural checks (normative, SPEC section 6.1) -----------------

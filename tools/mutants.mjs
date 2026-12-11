@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/core/test/refusal.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
+const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'conformance/shapes/test/shapes.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/core/test/refusal.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
 const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
 const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
 const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
@@ -165,6 +165,22 @@ const mutants = [
     find: '            signature_trust = "not_pinned"',
     replace: '            signature_trust = "verified"',
     run: PY,
+  },
+  {
+    id: 'js-vsr-early-return-drops-trust',
+    rule: 'shape gate: every verifyVSR path carries signatureTrust',
+    file: 'packages/core/src/index.mjs',
+    find: "return { valid: false, errors: ['vsr: missing or not an object'], warnings, notMeasured, level: 'invalid', signatureTrust: SIGNATURE_TRUST.ABSENT };",
+    replace: "return { valid: false, errors: ['vsr: missing or not an object'], warnings, level: 'invalid' };",
+    run: NODE,
+  },
+  {
+    id: 'js-claim-early-return-drops-trust',
+    rule: 'shape gate: every verifyClaim path carries signatureTrust',
+    file: 'packages/core/src/refusal.mjs',
+    find: '      checks: {},\n      signatureTrust: SIGNATURE_TRUST.ABSENT,\n    };',
+    replace: '      checks: {},\n    };',
+    run: NODE,
   },
   {
     id: 'py-pinned-mismatch-reported-verified',

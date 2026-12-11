@@ -1,6 +1,6 @@
 {
   "name": "sycee-verify",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "Offline verifier for SYCEE refusal receipts — npx sycee-verify receipt.json",
   "license": "Apache-2.0",
   "type": "module",
