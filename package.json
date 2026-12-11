@@ -1,6 +1,6 @@
 {
   "name": "sycee",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "description": "Agent spend semantics: consumption and redemption counting for machine payments.",
   "license": "Apache-2.0",
@@ -30,7 +30,8 @@
     "verify:mutants": "node tools/mutants.mjs",
     "test:near": "node --test examples/near-anchor/test/cli.test.mjs examples/near-anchor/test/e2e.test.mjs examples/near-anchor/test/sandbox.test.mjs examples/near-anchor/test/security.test.mjs",
     "verify:shapes": "node --test conformance/shapes/test/shapes.test.mjs",
-    "verify:publishable": "SYCEE_CHECK_REGISTRY=1 node --test conformance/publish/test/publish.test.mjs"
+    "verify:publishable": "SYCEE_CHECK_REGISTRY=1 node --test conformance/publish/test/publish.test.mjs",
+    "verify:workflows": "node --test conformance/workflows/test/workflows.test.mjs"
   },
   "bin": {
     "sycee-verify": "./bin/sycee-verify.mjs",

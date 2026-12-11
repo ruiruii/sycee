@@ -4,8 +4,28 @@ name: Real-world conformance (RW-001)
 # that anyone can re-run it, so the re-run has to happen on infrastructure that
 # is neither ours nor the contributor's. This job is that infrastructure.
 #
-# It is deliberately allowed to fail: the origin is a third-party service and a
-# red job here means "the vector drifted", which is information, not breakage.
+# This job is ALLOWED to be red, but it is not allowed to be red-silently. Until
+# 0.5.3 it carried `continue-on-error: true`, and four weekly runs in a row
+# (11/16, 11/23, 11/30, 12/07) died on `404 /v2/pubkey` while reporting success.
+# The origin half had been dead for a month and the only signal was a stack
+# trace inside a green check.
+#
+# What the colour means now, via the harness's exit code:
+#
+#   exit 0  green. Every asserted check passed. The red half (the settlement
+#           binding) may still read GAP/PENDING — that is the known gap.
+#   exit 1  red. An assertion disagreed: chain, hash, signature, published key.
+#           Read the transcript; this is either drift or our bug.
+#   exit 2  red. The origin is unreachable or answered non-2xx. The vector can
+#           no longer be re-run. Nothing was disproved — and nothing confirmed.
+#
+# Exit 2 being red is deliberate. If a third-party endpoint we cite disappears,
+# the honest state of this repository is "we cannot show this any more", and a
+# green tick would be a claim we cannot support.
+#
+# This workflow replaces `.github/workflows/rw001.yml`, which ran the same
+# script on a second weekly cron with the same swallowed error. Two schedules
+# for one vector meant two ways to miss the same outage.
 
 on:
   workflow_dispatch:
@@ -23,13 +43,12 @@ permissions:
 jobs:
   rw001:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       # The harness imports workspace packages (`@sycee/adapter-automaton`).
       # A clean runner has no node_modules until this link step.
@@ -38,26 +57,47 @@ jobs:
 
       - name: Verify RW-001 against the live origin
         id: verify
+        # No continue-on-error. The harness already distinguishes the three
+        # outcomes in its exit code; swallowing them here is what hid the outage.
+        env:
+          SYCEE_RW001_FINGERPRINT: ${{ secrets.RW001_FINGERPRINT }}
         run: |
           set -o pipefail
           node conformance/real-world/verify-rw001.mjs 2>&1 | tee rw001.log
-          echo "exit=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+          code=${PIPESTATUS[0]}
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in
+            0) echo "::notice title=RW-001::all asserted checks passed" ;;
+            1) echo "::error title=RW-001::an assertion failed — see the summary" ;;
+            2) echo "::error title=RW-001 origin unreachable::the vector cannot be re-run against this origin; this is an upstream condition, not a passing result" ;;
+            *) echo "::error title=RW-001::harness exited $code" ;;
+          esac
+          exit "$code"
 
       - name: Summarize
+        if: always()
         run: |
           {
             echo "## RW-001 — x402-receipts live origin"
             echo ""
-            echo "- exit code: \`${{ steps.verify.outputs.exit }}\`"
+            case "${{ steps.verify.outputs.exit }}" in
+              0) echo "**exit 0** — all asserted checks passed. The red half may still be GAP/PENDING; that is the known gap." ;;
+              1) echo "**exit 1** — an assertion failed. Drift on the origin, or a bug here." ;;
+              2) echo "**exit 2** — the origin is unreachable or answered non-2xx. **This is not a pass.** The vector cannot currently be re-run." ;;
+              *) echo "**exit \`${{ steps.verify.outputs.exit }}\`** — see the transcript." ;;
+            esac
+            echo ""
             echo "- run: \`${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\`"
             echo ""
             echo '```'
-            cat rw001.log
+            tail -n 200 rw001.log 2>/dev/null || echo "(no transcript)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload transcript
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: rw001-transcript-${{ github.run_number }}
           path: rw001.log
+          if-no-files-found: warn

@@ -10,11 +10,23 @@
  */
 
 import { createPrivateKey, createPublicKey, sign, verify as cryptoVerify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { canonicalJSON, loadPrivateKey, loadPublicKey, SIGNATURE_TRUST, NOT_PINNED_WARNING } from '@sycee/core';
 import { runPredicates, PREDICATE_IDS } from './predicates.mjs';
 
 export const TOOL = 'gates-probe';
-export const VERSION = '0.1.0';
+
+/**
+ * The package version, read from package.json rather than written twice.
+ *
+ * It was a literal `'0.1.0'` while the published package reached 0.3.4, so every
+ * report and every CLI banner carried a version that no longer existed — and a
+ * signed report is supposed to be evidence, which makes a wrong version in it a
+ * defect rather than a cosmetic one. Read it, keep one copy.
+ */
+export const VERSION = JSON.parse(
+  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+).version;
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 

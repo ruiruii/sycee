@@ -32,6 +32,8 @@ const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
 const CONTRACT = ['node', '--test', 'packages/agent-sdk/test/signature-contract.test.mjs'];
 const PROBE = ['node', '--test', 'packages/probe/test/probe.test.mjs'];
 const PUBLISH = ['node', '--test', 'conformance/publish/test/publish.test.mjs'];
+const WORKFLOWS = ['node', '--test', 'conformance/workflows/test/workflows.test.mjs'];
+const RW001 = ['node', '--test', 'conformance/real-world/test/rw001-exit-codes.test.mjs'];
 
 const mutants = [
   {
@@ -238,6 +240,38 @@ const mutants = [
     file: 'packages/probe/src/index.mjs',
     find: 'return `${prefix}…${body.slice(12, 20)}…${body.slice(-6)}`;',
     replace: 'return `${prefix}…${body.slice(0, 8)}…${body.slice(-6)}`;',
+    run: PROBE,
+  },
+  {
+    id: 'workflow-swallows-the-exit-status-again',
+    rule: 'a workflow that cannot go red is not a check',
+    file: '.github/workflows/real-world-conformance.yml',
+    find: '  rw001:\n    runs-on: ubuntu-latest',
+    replace: '  rw001:\n    runs-on: ubuntu-latest\n    continue-on-error: true',
+    run: WORKFLOWS,
+  },
+  {
+    id: 'rw001-upstream-outranks-a-failed-assertion',
+    rule: 'a failed assertion is the more specific fact and must survive a dead origin',
+    file: 'conformance/real-world/verify-rw001.mjs',
+    find: 'const exitCode = failures > 0 ? 1 : (upstream ? 2 : 0);',
+    replace: 'const exitCode = upstream ? 2 : (failures > 0 ? 1 : 0);',
+    run: RW001,
+  },
+  {
+    id: 'rw001-collapses-unreachable-into-a-verdict',
+    rule: 'exit 2 (origin gone) must stay distinct from exit 1 (assertion failed)',
+    file: 'conformance/real-world/verify-rw001.mjs',
+    find: 'const exitCode = failures > 0 ? 1 : (upstream ? 2 : 0);',
+    replace: 'const exitCode = failures > 0 ? 1 : (upstream ? 1 : 0);',
+    run: RW001,
+  },
+  {
+    id: 'probe-version-hardcoded-again',
+    rule: 'a signed report must carry the version that actually shipped',
+    file: 'packages/probe/src/index.mjs',
+    find: 'export const VERSION = JSON.parse(',
+    replace: "export const VERSION = '0.1.0'; const _unused = JSON.parse(",
     run: PROBE,
   },
 ];

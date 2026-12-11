@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+### A green tick over a dead endpoint (0.5.3)
+
+RW-001 is a vector built from a third party's live origin, re-run weekly on
+GitHub's runners. Four consecutive Mondays — 11/16, 11/23, 11/30, 12/07 — ended
+with `Error: 404 /v2/pubkey` and every one of them reported **success**.
+
+Two flags did it. `real-world-conformance.yml` carried `continue-on-error: true`
+on the job, `rw001.yml` carried it on the step, and the same script ran on two
+different weekly crons, so there were two ways to miss one outage. The on-chain
+half passed each time (`[PASS] block: 51984731`, payer, payee, value 20000); the
+origin half had been gone for a month and nothing said so.
+
+- **Three exit codes instead of a stack trace.** The harness used to throw on a
+  404 and exit 1, which is indistinguishable from "an assertion failed".
+  `0` = every asserted check passed (the red half may still be GAP/PENDING),
+  `1` = an assertion disagreed, `2` = the origin is unreachable or answered
+  non-2xx. `1` outranks `2`: what we could read disagreeing with the record is
+  more specific than the endpoint we couldn't read. The chain half now runs and
+  asserts *before* the origin is touched, so a dead origin cannot hide a chain
+  discrepancy.
+- **`continue-on-error` gone from both workflows**, and the duplicate weekly
+  cron removed — `rw001.yml` is folded into `real-world-conformance.yml`, which
+  keeps the fingerprint secret, the transcript artifact and the summary. Exit 2
+  is deliberately red: if an endpoint we cite disappears, "we cannot show this
+  any more" is the honest state, and a green tick would be a claim we cannot
+  support.
+- **New gate `conformance/workflows`** refuses any construct that discards an
+  exit status — `continue-on-error: true`, `|| true`, `set +e`, a trailing
+  `exit 0` — unless it is registered in `EXEMPT` with a reason. It also requires
+  any workflow running the RW-001 harness to record the exit code as a step
+  output and re-exit with it. Verified by re-adding the flag: the gate names the
+  file and line.
+- **`probe` reported the wrong version.** `VERSION` was the literal `'0.1.0'`
+  while the package shipped 0.3.4, so every signed report and every CLI banner
+  named a version that no longer existed. It now reads `package.json`: one copy.
+- Four mutants hold the new rules: the workflow flag, both directions of the
+  exit-code precedence, and the hard-coded version. 28/28 killed.
+
+397 JS (396 pass, 1 skipped — the registry check) / 45 Python / 24 parity runs /
+28 mutants.
+
 ### A package that installs nowhere (gate: `conformance/publish`)
 
 `@sycee/probe@0.3.3` published successfully and could not be installed. It

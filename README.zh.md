@@ -36,7 +36,7 @@ git clone https://github.com/ruiruii/sycee.git
 cd sycee
 npm install
 npm run try                           # 三十秒：三张收据，各查一条规则
-npm test                              # 387 个测试
+npm test                              # 397 个测试
 npm run verify:py                     # 同一批 12 个向量，用 Python 再验一遍
 node examples/bilateral-consumption.mjs
 ```

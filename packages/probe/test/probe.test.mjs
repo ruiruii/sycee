@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EMPTY_DATA_HASH, deriveRedeemCount } from '@sycee/adapter-automaton';
 import { generateKeyPair } from '@sycee/core';
+import { readFileSync } from 'node:fs';
 import {
   probe,
   signReport,
   verifyReport,
   runPredicates,
+  TOOL,
 } from '../src/index.mjs';
 import {
   predicateHashIntegrity,
@@ -230,4 +232,24 @@ test('a malformed envelope reports absent, not a missing field', () => {
 
 test('probe requires a target or a file', async () => {
   await assert.rejects(() => probe({}), /target|fromFile/);
+});
+
+test('the reported version is the package version, not a second copy of it', async () => {
+  // It was a literal '0.1.0' while the package shipped 0.3.4, so every signed
+  // report named a version that no longer existed. A report is evidence; a wrong
+  // version in evidence is a defect, so the constant reads package.json.
+  const { VERSION } = await import('../src/index.mjs');
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(VERSION, pkg.version);
+});
+
+test('a signed report carries the package version', async () => {
+  const { VERSION } = await import('../src/index.mjs');
+  const kp = generateKeyPair();
+  const signed = signReport(
+    { tool: TOOL, version: VERSION, generated_at: 'x', target: { origin: 'x' }, predicates: [], raw: {} },
+    kp.privateKey,
+  );
+  assert.equal(signed.report.version, VERSION);
+  assert.notEqual(signed.report.version, '0.1.0', 'the old hard-coded literal');
 });
