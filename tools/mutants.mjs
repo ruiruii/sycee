@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
-const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
+const NODE = ['node', '--test', 'conformance/spec-parity/test/spec-parity.test.mjs', 'conformance/refusal/test/fixtures.test.mjs', 'packages/core/test/legs.test.mjs', 'packages/core/test/refusal.test.mjs', 'packages/cli/test/exit-code.test.mjs'];
 const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
 const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
 const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
@@ -93,6 +93,14 @@ const mutants = [
     run: NODE,
   },
   {
+    id: 'js-pinned-mismatch-reported-verified',
+    rule: '§7.3: a pinned key that did not sign is failed, never verified',
+    file: 'packages/core/src/refusal.mjs',
+    find: '  const signatureTrust = !signatureOk || pinMismatch\n    ? SIGNATURE_TRUST.FAILED',
+    replace: '  const signatureTrust = !signatureOk\n    ? SIGNATURE_TRUST.FAILED',
+    run: NODE,
+  },
+  {
     id: 'js-cli-require-pinned-exits-zero',
     rule: '§7.3 CLI: --require-pinned turns an unpinned check into exit 1',
     file: 'packages/cli/bin/sycee-verify.mjs',
@@ -156,6 +164,14 @@ const mutants = [
     file: 'python/sycee_verify/refusal.py',
     find: '            signature_trust = "not_pinned"',
     replace: '            signature_trust = "verified"',
+    run: PY,
+  },
+  {
+    id: 'py-pinned-mismatch-reported-verified',
+    rule: '§7.3, pinned mismatch is failed, second implementation',
+    file: 'python/sycee_verify/refusal.py',
+    find: '    if signature_ok and not pin_mismatch:',
+    replace: '    if signature_ok:',
     run: PY,
   },
 ];

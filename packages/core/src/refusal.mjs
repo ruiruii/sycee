@@ -1125,8 +1125,11 @@ export function verifyClaim(claim, opts = {}) {
   if (k.code === 'not_measured') notMeasured.push('signing_key_vs_payee');
   checks.signingKeyDistinct = k.ok && k.code !== 'not_measured';
 
-  // a verifier that was given the expected key can pin it
-  if (opts.signingPublicKey && refusal.signer?.public_key !== opts.signingPublicKey) {
+  // a verifier that was given the expected key can pin it. Capture the mismatch:
+  // a pinned key that did not sign is a rejection, not a weaker form of verified.
+  // The same rule verifyVSR applies at its own boundary (§7.3).
+  const pinMismatch = Boolean(opts.signingPublicKey && refusal.signer?.public_key !== opts.signingPublicKey);
+  if (pinMismatch) {
     errors.push('signer: public key does not match the expected key');
   }
 
@@ -1152,8 +1155,15 @@ export function verifyClaim(claim, opts = {}) {
   // `signature` here, which made the value agree with `verifyVSR` while the name
   // did not — the reviewer's "one name" point. `claim.signature` (the envelope's
   // base64url bytes) keeps its field name; only the verdict is renamed.
-  checks.signatureResolvedByVerifier = Boolean(opts.signingPublicKey);
-  const signatureTrust = !signatureOk
+  //
+  // `pinMismatch` is part of the verdict, not just an error string. A caller who
+  // reads only `signatureTrust` — which the field name invites — must never see
+  // `verified` for a claim signed by someone other than the key it pinned. The
+  // signature is good against the key carried *inside* the claim, but that key
+  // is exactly what pinning exists to reject. `verifyVSR` has always failed here;
+  // this makes the two agree (reviewer finding, 0.5.1).
+  checks.signatureResolvedByVerifier = Boolean(opts.signingPublicKey) && !pinMismatch;
+  const signatureTrust = !signatureOk || pinMismatch
     ? SIGNATURE_TRUST.FAILED
     : opts.signingPublicKey
       ? SIGNATURE_TRUST.VERIFIED

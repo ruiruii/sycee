@@ -244,6 +244,12 @@ test('a pinned key that did not sign the claim is refused, not downgraded', () =
   });
   assert.equal(v.valid, false);
   assert.ok(v.errors.some((e) => e.includes('does not match the expected key')));
+  // 0.5.1: the error alone was not enough. A caller who reads only the trust
+  // verdict — which the field name invites — used to see `verified` here, for a
+  // claim signed by someone other than the pinned key. The verdict has to carry
+  // the rejection too, the same way verifyVSR reports it.
+  assert.equal(v.signatureTrust, 'failed', 'pinned mismatch is a failure of trust, not verified');
+  assert.equal(v.checks.signatureResolvedByVerifier, false, 'the verifier key did not resolve this signature');
 });
 
 test('a claim edited after signing reports failed, not not_pinned', () => {

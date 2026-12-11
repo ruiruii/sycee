@@ -234,7 +234,13 @@ def verify_claim(
         errors.append("signature: absent")
     checks["signature"] = signature_ok
 
-    if signature_ok:
+    # A pinned key that did not sign is a rejection, not a weaker `verified`.
+    # The pin check itself is recorded with the other errors below (§7.3), but
+    # the verdict must carry it too: a caller reading only `signature_trust`
+    # must not see `verified` for a claim signed by someone else. Same rule as
+    # verify_claim in JavaScript (0.5.1).
+    pin_mismatch = signing_public_key is not None and public_key != signing_public_key
+    if signature_ok and not pin_mismatch:
         if signing_public_key is not None:
             signature_trust = "verified"
         else:
@@ -328,7 +334,7 @@ def verify_claim(
     else:
         checks["signingKeyDistinct"] = True
 
-    if signing_public_key is not None and public_key != signing_public_key:
+    if pin_mismatch:
         errors.append(f"signer: public key does not match the pinned key {signing_public_key}")
 
     # ---- attempt identity (§5.5.4) --------------------------------------

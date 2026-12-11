@@ -286,6 +286,10 @@ class SignatureTrustTests(unittest.TestCase):
         )
         self.assertFalse(report.valid)
         self.assertIn("signer", report.error_codes())
+        # 0.5.1: the error alone was not enough — a caller reading only the
+        # trust verdict used to see `verified` here. The verdict must carry the
+        # rejection, the same way the JavaScript verifier now reports it.
+        self.assertEqual(report.signature_trust, "failed")
 
 
 class CliTests(unittest.TestCase):

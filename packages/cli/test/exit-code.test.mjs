@@ -45,6 +45,15 @@ test('--require-pinned turns an unpinned check into exit 1', () => {
   assert.match(r.stdout, /not pinned/, 'the failure must say why');
 });
 
+test('--require-pinned does not print PASS for a claim that failed the policy', () => {
+  const r = run(['--require-pinned', SIGNED]);
+  // 0.5.1: the exit code was right, but the line above it said PASS — a caller
+  // reading the report saw success while a caller reading $? saw failure.
+  assert.doesNotMatch(r.stdout, /^PASS/m, 'a policy failure must not be rendered as a pass');
+  assert.match(r.stdout, /FAIL/, 'the same line must name the failure');
+  assert.match(r.stdout, /failed policy \(--require-pinned\)/, 'the summary must count it as a policy failure');
+});
+
 test('--require-pinned --json still exits 1, and the JSON names not_pinned', () => {
   const r = run(['--require-pinned', '--json', SIGNED]);
   assert.equal(r.status, 1, 'the policy is the same whether a human or a script is reading');

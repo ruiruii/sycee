@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### A trust verdict that carries the pin mismatch (core 0.5.1)
+
+Romeo's third pass tested the published 0.5.0 and found a real one. `verifyClaim`
+verified the signature against the key carried *inside* the claim, then reported
+`signatureTrust: verified` whenever the caller had pinned **any** key — even
+when that key was not the signer. `valid` was `false` and the error list named
+the mismatch, but a caller reading only the verdict (which the field name
+invites) saw `verified` for a claim somebody else had signed. `verifyVSR` had
+always reported `failed` in the same case; the two producers disagreed on the
+one field meant to be common across them.
+
+- `verifyClaim`: a pinned key that did not sign now yields `signatureTrust:
+  failed`, matching `verifyVSR`. `checks.signatureResolvedByVerifier` follows the
+  same fact. Same fix in the Python verifier (`signature_trust`), so the two
+  implementations still agree.
+- Root cause of the gap: the existing pin-mismatch test asserted `valid=false`
+  and the error text but **never asserted the verdict**. The mutant runner's
+  NODE suite also omitted `refusal.test.mjs`, so no mutant could have caught it.
+  Both are fixed.
+- CLI: `--require-pinned` exited 1 for an unpinned claim while printing `PASS`
+  above it. The record is well-formed, but the policy failed; the report now
+  prints `FAIL`, names the policy, and counts it in the summary. Exit code
+  unchanged at 1.
+- New mutants `js-pinned-mismatch-reported-verified` and
+  `py-pinned-mismatch-reported-verified` require the rule in both languages.
+  16/16 killed.
+
+332 JS / 43 Python / 24 parity runs / 16 mutants.
+
+
 ### One name for the signature verdict (review feedback, core 0.5.0)
 
 The reviewer's second pass listed three things; all three were already handled in

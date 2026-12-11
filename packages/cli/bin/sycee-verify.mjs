@@ -315,6 +315,12 @@ const EXAMPLES = [
 
 function render(r, label, width) {
   const lines = [];
+  // §7.3: --require-pinned is a policy, and a policy failure must not be printed
+  // as PASS. The record can be well-formed ("PASS" as a statement about the
+  // bytes) and still fail the caller's rule about who signed; showing both the
+  // green title and exit 1 made the two outputs disagree (reviewer finding,
+  // 0.5.1).
+  const policyFail = opts.requirePinned && r.signatureTrust === 'not_pinned';
   if (r.code) {
     lines.push(`${red('FAIL')}  ${label}`);
     lines.push(`      ${yellow(r.code)}`);
@@ -322,10 +328,14 @@ function render(r, label, width) {
     if (r.summary) lines.push(`      ${dim(oneLine(r.summary))}`);
   } else {
     const s = r.summary;
-    lines.push(`${green('PASS')}  ${label}`);
+    lines.push(policyFail
+      ? `${red('FAIL')}  ${label}`
+      : `${green('PASS')}  ${label}`);
     lines.push(`      ${s.decision}${s.reason ? ` · ${s.reason}` : ''} · ${s.settlement} · ${s.final ? 'final' : 'not final'}${s.evidence_class ? ` · ${s.evidence_class}` : ''}`);
     if (r.note) lines.push(`      ${dim(r.note)}`);
-    if (r.signatureTrust === 'absent') {
+    if (policyFail) {
+      lines.push(`      ${red('policy --require-pinned: signature not_pinned — the record is well-formed but no key was pinned to verify who signed (§7.3)')}`);
+    } else if (r.signatureTrust === 'absent') {
       lines.push(`      ${yellow('signature ABSENT — this is a constructor input, not a signed receipt')}`);
     } else if (r.signatureTrust === 'not_pinned') {
       lines.push(`      ${yellow('signature not_pinned — verified against the key IN THE CLAIM only; pin with --signing-key to verify who signed (§7.3)')}`);
@@ -393,9 +403,13 @@ if (opts.json) {
     process.stdout.write(`${render(r, String(r.file).padEnd(width), width).join('\n')}\n\n`);
   }
   const total = results.length;
-  const ok = total - failed.length;
-  const line = `${ok}/${total} passed${failed.length ? `, ${failed.length} failed` : ''}`;
-  process.stdout.write(`${failed.length ? red(line) : green(line)}\n`);
+  const policyFailed = opts.requirePinned ? results.filter((r) => r.signatureTrust === 'not_pinned') : [];
+  const ok = total - failed.length - policyFailed.length;
+  const parts = [`${ok}/${total} passed`];
+  if (failed.length) parts.push(`${failed.length} failed`);
+  if (policyFailed.length) parts.push(`${policyFailed.length} failed policy (--require-pinned)`);
+  const line = parts.join(', ');
+  process.stdout.write(`${failed.length || policyFailed.length ? red(line) : green(line)}\n`);
   if (!failed.length && !opts.quiet) {
     const anyNotMeasured = results.some((r) => r.summary?.notMeasured?.length);
     process.stdout.write(`${dim(anyNotMeasured
