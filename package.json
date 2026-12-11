@@ -29,7 +29,8 @@
     "verify:parity": "node tools/parity.mjs",
     "verify:mutants": "node tools/mutants.mjs",
     "test:near": "node --test examples/near-anchor/test/cli.test.mjs examples/near-anchor/test/e2e.test.mjs examples/near-anchor/test/sandbox.test.mjs examples/near-anchor/test/security.test.mjs",
-    "verify:shapes": "node --test conformance/shapes/test/shapes.test.mjs"
+    "verify:shapes": "node --test conformance/shapes/test/shapes.test.mjs",
+    "verify:publishable": "SYCEE_CHECK_REGISTRY=1 node --test conformance/publish/test/publish.test.mjs"
   },
   "bin": {
     "sycee-verify": "./bin/sycee-verify.mjs",

@@ -1,6 +1,6 @@
 {
   "name": "@sycee/probe",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Evidence-layer probe for x402 (and protocol-agnostic) payment ledgers. Runs a battery of coverage predicates against any public ledger and emits a signed, verifiable report.",
   "license": "Apache-2.0",
   "type": "module",

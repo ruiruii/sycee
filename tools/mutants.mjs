@@ -31,6 +31,7 @@ const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal
 const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
 const CONTRACT = ['node', '--test', 'packages/agent-sdk/test/signature-contract.test.mjs'];
 const PROBE = ['node', '--test', 'packages/probe/test/probe.test.mjs'];
+const PUBLISH = ['node', '--test', 'conformance/publish/test/publish.test.mjs'];
 
 const mutants = [
   {
@@ -214,6 +215,22 @@ const mutants = [
     find: '      : { valid: true, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };',
     replace: '      : { valid: false, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };',
     run: PROBE,
+  },
+  {
+    id: 'publish-dep-version-drifts-from-workspace',
+    rule: 'a published package must not declare a dependency version the workspace cannot satisfy',
+    file: 'packages/probe/package.json',
+    find: '"@sycee/adapter-automaton": "^0.3.0"',
+    replace: '"@sycee/adapter-automaton": "^0.9.0"',
+    run: PUBLISH,
+  },
+  {
+    id: 'publish-dep-points-at-a-private-package',
+    rule: 'a published package must not depend on a workspace package that is private',
+    file: 'packages/adapter-automaton/package.json',
+    find: '"license": "Apache-2.0",',
+    replace: '"license": "Apache-2.0",\n  "private": true,',
+    run: PUBLISH,
   },
   {
     id: 'probe-pin-error-shows-indistinguishable-keys',

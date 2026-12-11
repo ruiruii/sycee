@@ -35,6 +35,7 @@ const EXEMPT = new Map([
   ['verify:mutants', 'it mutates source files and re-runs suites; run deliberately, not on every test pass'],
   ['verify:receipt', 'it expects receipt file arguments or --example; without them it is a usage error by design'],
   ['demo:merchant', 'starts a long-running dev server and never exits'],
+  ['verify:publishable', 'queries the npm registry for each declared dependency; needs network and is a pre-publish check, not a per-pass one'],
 ]);
 
 test('every npm script either runs to exit 0 or is a registered exemption', () => {

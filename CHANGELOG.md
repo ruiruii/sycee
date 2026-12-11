@@ -2,7 +2,32 @@
 
 ## Unreleased
 
-### The probe reports what the signature check established (probe 0.3.1)
+### A package that installs nowhere (gate: `conformance/publish`)
+
+`@sycee/probe@0.3.3` published successfully and could not be installed. It
+declares `"@sycee/adapter-automaton": "^0.3.0"`, which had never been published,
+so `npm i @sycee/probe` failed with a 404 for every user on every platform. The
+upload succeeded, so the publish command said so; the workspace resolves the
+dependency locally, so every test passed. The defect lived exactly between "the
+code runs here" and "someone else can install it".
+
+- `@sycee/adapter-automaton@0.3.0` published (the dependency is a real import —
+  `contentBindingRatio`, `deriveRedeemCount` — not a stray declaration), and
+  `@sycee/probe@0.3.4` after it, with the README's install section corrected.
+- New gate `conformance/publish`, offline by default: every `@sycee/*` dependency
+  of a publishable package must name a workspace package that is itself
+  publishable and whose current version satisfies the declared range. That
+  catches a typo, a private dependency and a version skew.
+- `npm run verify:publishable` adds the check that would have caught the actual
+  failure: each such dependency must resolve on the registry at that range. It
+  needs network, so it is not in the default run — it is the one command to run
+  before a publish.
+- Two mutants hold the gate: a dependency version the workspace cannot satisfy,
+  and a dependency pointing at a private package. 24/24 killed.
+
+387 JS / 45 Python / 24 parity runs / 24 mutants.
+
+### The probe reports what the signature check established (probe 0.3.x)
 
 The last producer still outside the trust vocabulary. `verifyReport` returned
 `{ valid }` and the CLI printed `REPORT VALID — signature verifies` for a check
@@ -26,7 +51,7 @@ place it had not been applied.
   which now checks that *every* signature-checking producer reports a trust
   verdict rather than a bare boolean.
 
-383 JS / 45 Python / 24 parity runs / 22 mutants. `@sycee/probe` is not on npm (the name is not publicly resolvable); install from the clone.
+383 JS / 45 Python / 24 parity runs / 22 mutants.
 
 ### Return shapes and declared scripts, held as gates (core 0.5.2)
 

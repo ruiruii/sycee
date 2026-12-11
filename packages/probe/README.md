@@ -13,9 +13,12 @@ fingerprint and runs the same predicate set.
 
 ## Install
 
-Use the workspace in this repository: `package.json` maps the `gates-probe`
-command to `bin/gates-probe.mjs`, which from the repository root is
-`packages/probe/bin/gates-probe.mjs`.
+```bash
+npm i @sycee/probe
+npx gates-probe            # prints usage
+```
+
+Or from the clone, if you want the tests and the conformance vectors with it:
 
 ```bash
 git clone https://github.com/ruiruii/sycee.git
@@ -23,9 +26,11 @@ cd sycee && npm install
 node packages/probe/bin/gates-probe.mjs
 ```
 
-`@sycee/core` and `@sycee/agent-sdk` are on npm; `@sycee/probe` and
-`@sycee/adapter-automaton` are not, so `npm i @sycee/probe` does not resolve.
-Install from the clone.
+`@sycee/probe@0.3.3` is on npm but not installable — it declares a runtime
+dependency on `@sycee/adapter-automaton@^0.3.0`, which had never been published,
+so `npm i` fails with a 404. 0.3.4 is the first installable release; the
+dependency is a real import (`contentBindingRatio`, `deriveRedeemCount`), not a
+stray declaration.
 
 With no command, that prints usage and exits 0. A real run is `probe`, `verify`, or `batch`, as below.
 
