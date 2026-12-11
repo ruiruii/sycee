@@ -13,17 +13,19 @@ fingerprint and runs the same predicate set.
 
 ## Install
 
-`@sycee/probe` is not published on npm. Clone this repository and install the
-workspaces, then run the checked-in bin. `package.json` maps the `gates-probe`
+Use the workspace in this repository: `package.json` maps the `gates-probe`
 command to `bin/gates-probe.mjs`, which from the repository root is
 `packages/probe/bin/gates-probe.mjs`.
 
 ```bash
 git clone https://github.com/ruiruii/sycee.git
 cd sycee && npm install
-# packages are not yet published to npm; use the workspaces in this repo
 node packages/probe/bin/gates-probe.mjs
 ```
+
+`@sycee/core` and `@sycee/agent-sdk` are on npm; `@sycee/probe` and
+`@sycee/adapter-automaton` are not, so `npm i @sycee/probe` does not resolve.
+Install from the clone.
 
 With no command, that prints usage and exits 0. A real run is `probe`, `verify`, or `batch`, as below.
 
