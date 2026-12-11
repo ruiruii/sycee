@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The probe reports what the signature check established (probe 0.3.1)
+
+The last producer still outside the trust vocabulary. `verifyReport` returned
+`{ valid }` and the CLI printed `REPORT VALID — signature verifies` for a check
+that had pinned nothing — which reads as "this report is by the observer", when
+all it established was that the bytes were not altered since *some* key signed
+them. This is the same finding Romeo raised against `verifyClaim`, in the one
+place it had not been applied.
+
+- `verifyReport(envelope, { signingPublicKey })` returns four states:
+  `verified` (pinned and it signed), `not_pinned` (intact, but nothing said about
+  who signed — `valid` stays `true`), `failed` (a pinned key that did not sign,
+  or a tampered record), `absent` (malformed envelope). `valid` and
+  `signatureTrust` stay two dimensions.
+- `gates-probe verify` gained `--signing-key` and `--require-pinned`. The output
+  line now says which of the two results it is holding, and under
+  `--require-pinned` an unpinned result exits 1.
+- The pin-mismatch error shows each key as `ed25519:…ABCD1234…xY9z`. Full SPKI
+  keys run to ~80 characters and two cannot be compared by eye; the first
+  attempt sliced from offset 0, where every ed25519 key is identical.
+- Four probe mutants, and the probe folded into the `conformance/shapes` gate,
+  which now checks that *every* signature-checking producer reports a trust
+  verdict rather than a bare boolean.
+
+383 JS / 45 Python / 24 parity runs / 22 mutants.
+
 ### Return shapes and declared scripts, held as gates (core 0.5.2)
 
 After fixing Romeo's pin finding, a self-audit asked a different question: why
