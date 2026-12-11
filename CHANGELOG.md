@@ -24,6 +24,11 @@ code runs here" and "someone else can install it".
   before a publish.
 - Two mutants hold the gate: a dependency version the workspace cannot satisfy,
   and a dependency pointing at a private package. 24/24 killed.
+- Verified from a clean directory against the registry, not the workspace:
+  `npm i @sycee/probe@0.3.4` succeeds, and the installed CLI reports all four
+  states with the documented exit codes — unpinned `not_pinned`/0, pinned
+  match `verified`/0, pinned mismatch `failed`/1, `--require-pinned` on an
+  unpinned result 1.
 
 387 JS / 45 Python / 24 parity runs / 24 mutants.
 
