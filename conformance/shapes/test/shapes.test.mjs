@@ -17,6 +17,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { verifyClaim, verifyVSR } from '../../../packages/core/src/index.mjs';
+import { verifyReport } from '../../../packages/probe/src/index.mjs';
 
 /** 一个返回对象的字段集合快照，用来比较不同输入路径。 */
 function shapeOf(value) {
@@ -95,4 +96,35 @@ test('a malformed input reports absent, not a missing field or a pass', () => {
   assert.equal(verifyClaim({}).signatureTrust, 'absent');
   assert.equal(verifyVSR({ vsr: null, signature: 'x' }).signatureTrust, 'absent');
   assert.equal(verifyVSR({}).signatureTrust, 'absent');
+  assert.equal(verifyReport(null).signatureTrust, 'absent');
+  assert.equal(verifyReport({}).signatureTrust, 'absent');
+});
+
+/* ------------------------------------------------------------------ *
+ * Every producer that answers "is this signed" belongs here. The probe was
+ * the third one and the last to be brought into the vocabulary; if a future
+ * producer appears, this list is where it has to be added.
+ * ------------------------------------------------------------------ */
+
+test('every signature-checking producer reports a trust verdict, not just a boolean', () => {
+  const producers = [
+    ['verifyClaim', verifyClaim],
+    ['verifyVSR', verifyVSR],
+    ['verifyReport', verifyReport],
+  ];
+  const missing = [];
+  for (const [name, fn] of producers) {
+    for (const input of [null, undefined, {}, { refusal: 'x' }, { report: {}, signature: 'x' }]) {
+      let r;
+      try { r = fn(input); } catch { continue; }
+      if (!r || typeof r !== 'object') continue;
+      if (!('signatureTrust' in r)) missing.push(`${name} on ${JSON.stringify(input)}`);
+    }
+  }
+  assert.deepEqual(
+    missing,
+    [],
+    `these producers answer without a signatureTrust field:\n  ${missing.join('\n  ')}\n\n`
+      + 'a boolean alone cannot distinguish "not checked" from "checked against the record\'s own key"',
+  );
 });

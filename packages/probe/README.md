@@ -88,9 +88,35 @@ the key in the JSON file (`{ "privateKey": "ed25519-priv:<base64url>" }`) is use
 Without `--key`, a throwaway key is generated and printed — useful for a demo, but
 the signature is not reproducible across runs.
 
-`verify` checks the Ed25519 signature over the canonical report and exits non-zero
-on any mismatch (tampering, field edits, wrong key). The signed report is itself a
-verifiable artifact — the "we measured, here is the record" posture.
+`verify` checks the Ed25519 signature over the canonical report and reports **two
+separate things**, because they answer two different questions:
+
+| field            | question                                 | values                                          |
+|------------------|------------------------------------------|-------------------------------------------------|
+| `valid`          | is this record intact?                   | `true` / `false`                                |
+| `signatureTrust` | what did the check actually establish?   | `verified` / `not_pinned` / `failed` / `absent` |
+
+A **pinned** check (`--signing-key ed25519:…`) that does not match is a rejection —
+`valid: false`, `signatureTrust: failed` — not a weaker pass. An **unpinned** check
+of an intact record is *not* a failure: `valid` stays `true`, but
+`signatureTrust` is `not_pinned`, because verifying against the key carried inside
+the record only proves the bytes were not altered since *that* key signed them — not
+that the key belongs to the observer (§5.5.7 / §7.3).
+
+```bash
+# Verify the bytes were not altered (works with no prior knowledge of the signer)
+node packages/probe/bin/gates-probe.mjs verify ./report.signed.json
+
+# Verify who signed — a mismatch is a rejection
+node packages/probe/bin/gates-probe.mjs verify ./report.signed.json --signing-key ed25519:MCowBQ…
+
+# Scripted use: treat an unpinned result as a failure of this run
+node packages/probe/bin/gates-probe.mjs verify ./report.signed.json --require-pinned
+```
+
+Exit code is `0` when `valid` and the policy (if `--require-pinned` was passed) is
+satisfied, `1` otherwise. The signed report is itself a verifiable artifact — the
+"we measured, here is the record" posture.
 
 ## Use as a library
 
@@ -99,8 +125,26 @@ import { probe, signReport, verifyReport } from '@sycee/probe';
 
 const report = await probe({ target: 'https://example.org', fingerprint, attempts });
 const signed = signReport(report, privateKeyRef);
-console.log(verifyReport(signed).valid); // true
+
+// Unpinned: proves the record is intact, says nothing about who signed it.
+const loose = verifyReport(signed);
+loose.valid;          // true
+loose.signatureTrust; // 'not_pinned'  — see loose.warning for the full caveat
+
+// Pinned: also proves the key that signed is the key you expected.
+const pinned = verifyReport(signed, { signingPublicKey: observerPublicKey });
+pinned.valid;          // true
+pinned.signatureTrust; // 'verified'
+
+// A pinned key that did not sign is a rejection, not a weaker pass.
+verifyReport(await signReport(report, otherKey), { signingPublicKey: observerPublicKey });
+// { valid: false, signatureTrust: 'failed', error: 'signature mismatch — report is signed by …' }
 ```
+
+Every path returns the same fields — `valid` and `signatureTrust` are always
+present, including on a malformed envelope (`{ valid: false, signatureTrust:
+'absent' }`), so a caller reading one field never gets `undefined`. The
+`conformance/shapes` gate holds all producers to that.
 
 `probe` accepts `fromFile` for offline analysis and an injectable `fetchImpl` /
 `loadFile` for testing.

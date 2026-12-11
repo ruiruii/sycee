@@ -30,6 +30,7 @@ const PY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py'];
 const PY_IDENTITY = ['python3', '-m', 'pytest', '-q', 'python/tests/test_refusal.py', '-k', 'AttemptIdentity'];
 const EXITS = ['node', '--test', 'conformance/exits/test/exits.test.mjs'];
 const CONTRACT = ['node', '--test', 'packages/agent-sdk/test/signature-contract.test.mjs'];
+const PROBE = ['node', '--test', 'packages/probe/test/probe.test.mjs'];
 
 const mutants = [
   {
@@ -189,6 +190,38 @@ const mutants = [
     find: '    if signature_ok and not pin_mismatch:',
     replace: '    if signature_ok:',
     run: PY,
+  },
+  {
+    id: 'probe-unpinned-reported-verified',
+    rule: '§7.3: the probe reports not_pinned, never verified, for an unpinned check',
+    file: 'packages/probe/src/index.mjs',
+    find: '      : { valid: true, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };',
+    replace: '      : { valid: true, signatureTrust: SIGNATURE_TRUST.VERIFIED };',
+    run: PROBE,
+  },
+  {
+    id: 'probe-pinned-mismatch-reported-verified',
+    rule: '§7.3: the probe fails a pinned key that did not sign',
+    file: 'packages/probe/src/index.mjs',
+    find: '  if (pinned && claimedKey !== pinned) {',
+    replace: '  if (false) {',
+    run: PROBE,
+  },
+  {
+    id: 'probe-valid-collapses-with-not-pinned',
+    rule: '§10: an unpinned check of an intact record stays valid',
+    file: 'packages/probe/src/index.mjs',
+    find: '      : { valid: true, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };',
+    replace: '      : { valid: false, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };',
+    run: PROBE,
+  },
+  {
+    id: 'probe-pin-error-shows-indistinguishable-keys',
+    rule: 'a pin-mismatch message must identify two different keys, not the shared SPKI header',
+    file: 'packages/probe/src/index.mjs',
+    find: 'return `${prefix}…${body.slice(12, 20)}…${body.slice(-6)}`;',
+    replace: 'return `${prefix}…${body.slice(0, 8)}…${body.slice(-6)}`;',
+    run: PROBE,
   },
 ];
 

@@ -10,13 +10,29 @@
  */
 
 import { createPrivateKey, createPublicKey, sign, verify as cryptoVerify } from 'node:crypto';
-import { canonicalJSON, loadPrivateKey, loadPublicKey } from '@sycee/core';
+import { canonicalJSON, loadPrivateKey, loadPublicKey, SIGNATURE_TRUST, NOT_PINNED_WARNING } from '@sycee/core';
 import { runPredicates, PREDICATE_IDS } from './predicates.mjs';
 
 export const TOOL = 'gates-probe';
 export const VERSION = '0.1.0';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
+
+/**
+ * An ed25519 public key as `ed25519:ABCDEF12…3456` — long enough to tell two
+ * keys apart in a terminal, short enough to read.
+ * @param {unknown} key
+ */
+function shortKey(key) {
+  const s = String(key ?? '(none)');
+  const prefix = s.startsWith('ed25519:') ? 'ed25519:' : '';
+  const body = prefix ? s.slice(prefix.length) : s;
+  if (body.length <= 24) return s;
+  // Skip the SPKI DER header: every ed25519 key shares the same first bytes, so
+  // a prefix taken from offset 0 is the same for every key and identifies
+  // nothing. Start 12 characters in and end with the last 6.
+  return `${prefix}…${body.slice(12, 20)}…${body.slice(-6)}`;
+}
 
 /**
  * @typedef {{
@@ -177,24 +193,87 @@ export function signReport(report, privateKeyRef) {
 }
 
 /**
- * Verify a signed report envelope. Returns {valid, error?}.
+ * Verify a signed report envelope.
+ *
+ * Two dimensions, never collapsed (§7.3 / §10):
+ *
+ *   `valid`          — is the record intact? Bytes unchanged since the key
+ *                      carried inside it signed them.
+ *   `signatureTrust` — what did the check actually establish? `verified` only
+ *                      when the caller pinned the signer's key; `not_pinned`
+ *                      when the check ran against the record's own key.
+ *
+ * The distinction matters because the two are not the same question. A report
+ * that is intact and self-consistent is a usable artifact — a reader can tell it
+ * was not edited after signing — but nothing in it says the observer named in
+ * `signer.public_key` is the one who signed it. Only pinning answers that.
+ *
+ * An unpinned check is therefore **not** a failure: it is a weaker result, and
+ * `valid` stays true. Reporting it as `failed` would make the tool unusable for
+ * the case it exists for (an observer signs, a third party verifies without
+ * having the observer's key to hand).
+ *
+ * Before 0.5.2 this returned `{valid, error?}` and nothing else, so a caller had
+ * no way to tell the two apart, and the CLI printed "signature verifies" for a
+ * check that had established no such thing.
+ *
  * @param {{report:object, signature:string, signer:{public_key:string}}} envelope
+ * @param {{signingPublicKey?: string}} [opts]
+ *        Pin the observer's key. A record signed by a different key is a
+ *        rejection (`failed`, `valid: false`), not a weaker pass.
+ * @returns {{valid: boolean, signatureTrust: string, warning?: string, error?: string}}
  */
-export function verifyReport(envelope) {
+export function verifyReport(envelope, opts = {}) {
   if (!envelope || !envelope.report || typeof envelope.signature !== 'string') {
-    return { valid: false, error: 'malformed envelope' };
+    return {
+      valid: false,
+      signatureTrust: SIGNATURE_TRUST.ABSENT,
+      error: 'malformed envelope',
+    };
   }
+
+  const claimedKey = envelope.signer?.public_key;
+  const pinned = opts.signingPublicKey;
+
+  // A pin that does not match the signer is a rejection. The bytes may verify
+  // against the key the record carries, but that key is exactly what pinning
+  // exists to disbelieve. Same rule as verifyVSR (§7.3).
+  if (pinned && claimedKey !== pinned) {
+    return {
+      valid: false,
+      signatureTrust: SIGNATURE_TRUST.FAILED,
+      // Full SPKI keys run to ~80 characters each; a terminal reader cannot
+      // compare them by eye. Show enough to identify each, and keep the full
+      // values out of the message — they are already in the envelope and in the
+      // flag the caller passed.
+      error: `signature mismatch — report is signed by ${shortKey(claimedKey)}, not the pinned ${shortKey(pinned)}`,
+    };
+  }
+
   try {
-    const key = loadPublicKey(envelope.signer.public_key);
+    const key = loadPublicKey(claimedKey);
     const ok = cryptoVerify(
       null,
       Buffer.from(canonicalJSON(envelope.report), 'utf8'),
       key,
       Buffer.from(envelope.signature, 'base64url'),
     );
-    return ok ? { valid: true } : { valid: false, error: 'signature mismatch' };
+    if (!ok) {
+      return {
+        valid: false,
+        signatureTrust: SIGNATURE_TRUST.FAILED,
+        error: 'signature mismatch',
+      };
+    }
+    return pinned
+      ? { valid: true, signatureTrust: SIGNATURE_TRUST.VERIFIED }
+      : { valid: true, signatureTrust: SIGNATURE_TRUST.NOT_PINNED, warning: NOT_PINNED_WARNING };
   } catch (err) {
-    return { valid: false, error: `verification error — ${err.message}` };
+    return {
+      valid: false,
+      signatureTrust: SIGNATURE_TRUST.FAILED,
+      error: `verification error — ${err.message}`,
+    };
   }
 }
 

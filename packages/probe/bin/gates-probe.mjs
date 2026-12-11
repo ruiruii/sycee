@@ -40,6 +40,14 @@ probe options:
 
 verify options:
   <REPORT.json>           A signed report envelope (from --sign --out)
+      --signing-key <key> Pin the observer's key (ed25519:<b64url>). Without it
+                          the signature is checked against the key carried in the
+                          report, which proves the bytes were not altered — not
+                          who signed (§5.5.7 / §7.3)
+      --require-pinned    Exit non-zero when the signature was checked against the
+                          key carried in the report (that run established nothing
+                          about who signed)
+      --json              Emit JSON instead of text
 
 batch options:
       --list <file>       Newline-separated list of target URLs
@@ -132,13 +140,40 @@ async function cmdVerify(pos, opt) {
   const file = pos[0];
   if (!file) die('verify needs a report file argument.');
   const envelope = JSON.parse(await readFile(file, 'utf8'));
-  const res = verifyReport(envelope);
+  const res = verifyReport(envelope, { signingPublicKey: opt['signing-key'] ?? null });
+
+  // §7.3: an unpinned check is a weaker result, not a failure — the record is
+  // still intact — but the policy flag turns it into a non-zero exit for a
+  // script that asked to know who signed. `valid` and `signatureTrust` are two
+  // dimensions, and the text has to keep them apart.
+  const policyFail = Boolean(opt['require-pinned']) && res.signatureTrust === 'not_pinned';
+
   if (opt.json) {
-    process.stdout.write(JSON.stringify({ valid: res.valid, error: res.error ?? null }) + '\n');
+    process.stdout.write(JSON.stringify({
+      valid: res.valid,
+      signatureTrust: res.signatureTrust,
+      error: res.error ?? null,
+    }) + '\n');
+  } else if (!res.valid) {
+    process.stdout.write(`REPORT INVALID — ${res.error}\n`);
+    if (res.signatureTrust) process.stdout.write(`  signature ${res.signatureTrust}\n`);
+  } else if (res.signatureTrust === 'not_pinned') {
+    // The old line read "REPORT VALID — signature verifies", which claims more
+    // than an unpinned check established.
+    process.stdout.write(
+      'REPORT VALID — signature verifies against the key carried in the report\n'
+      + '  signature not_pinned: this proves the bytes were not altered since that\n'
+      + '  key signed them, not that the key belongs to the observer (§5.5.7).\n'
+      + '  Pass --signing-key to verify who signed.\n',
+    );
+    if (policyFail) {
+      process.stdout.write('  policy --require-pinned: this run established nothing about who signed.\n');
+    }
   } else {
-    process.stdout.write(res.valid ? 'REPORT VALID — signature verifies.\n' : `REPORT INVALID — ${res.error}\n`);
+    process.stdout.write(`REPORT VALID — signature ${res.signatureTrust} against the pinned key.\n`);
   }
-  process.exit(res.valid ? 0 : 1);
+
+  process.exit((res.valid && !policyFail) ? 0 : 1);
 }
 
 async function cmdBatch(pos, opt) {
