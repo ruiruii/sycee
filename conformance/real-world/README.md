@@ -21,12 +21,33 @@ Reference their **v0.5.0** (npm `latest`), as the contributor asked.
 
 ### Verification status
 
+> **As of 2026-12-11 this vector cannot be re-run.** `GET /v2/pubkey` on the origin
+> returns **HTTP 404**, and the harness exits `2` ("origin unreachable — nothing was
+> verified about the origin half"). The rows below record the last state that was
+> actually observed, on 2026-10-09. They are history, not a current claim.
+>
+> The on-chain half still re-runs and still asserts. Only the origin half is gone.
+
 | assertion | status |
 |---|---|
-| payment exists on Base mainnet | ✅ **independently verified by SYCEE** (2026-10-09, public Base RPC) |
-| ledger hash chain, `prevHash` links, signatures, `signedBy` | ✅ **independently re-verified by SYCEE CI** on a GitHub-hosted runner (run [`37954034031`](https://github.com/ruiruii/sycee/actions/runs/37954034031), 2026-10-09): 33/33 hash, 33/33 links, 33/33 signatures |
+| payment exists on Base mainnet | ✅ **independently verified by SYCEE** (2026-10-09, public Base RPC) — still re-runnable |
+| ledger hash chain, `prevHash` links, signatures, `signedBy` | ✅ **independently re-verified by SYCEE CI** on a GitHub-hosted runner (run [`37954034031`](https://github.com/ruiruii/sycee/actions/runs/37954034031), 2026-10-09): 33/33 hash, 33/33 links, 33/33 signatures — **not re-runnable since the origin's `/v2/pubkey` began returning 404** |
 | **settlement linkage (an entry binds this tx)** | ❌ **KNOWN GAP (RED half)** — 21/33 entries have `dataHash = sha256("{}")`; 0 entries bind the tx in any form tested (confirmed by the same CI run) |
 | **redeem trace (`tx_already_used` written to ledger)** | ❌ **KNOWN GAP (RED half)** — per contributor, the guard enforces and then forgets; nothing is written on the payment path |
+
+> **The green tick was wrong, and that is the more important record.** Between
+> 2026-11-16 and 2026-12-07 four weekly scheduled runs ended with
+> `Error: 404 /v2/pubkey` and reported **success**: the job carried
+> `continue-on-error: true`, and a second workflow (`rw001.yml`) ran the same script
+> on a second weekly cron with the same flag. So the only evidence that the origin
+> half had died was a stack trace inside a green check, four times.
+> Fixed in 0.5.3 — three exit codes (`0` pass, `1` assertion failed, `2` origin
+> unreachable), no `continue-on-error`, one schedule instead of two, and
+> `conformance/workflows` refuses any construct that discards an exit status. The
+> run that proved it is a **red** one:
+> [`48850244087`](https://github.com/ruiruii/sycee/actions/runs/48850244087),
+> `RESULT exit=2`.
+
 
 > **Independent re-run provenance.** SYCEE's own build sandbox cannot reach
 > `api.automaton-sovereign.workers.dev` (its DNS answers placeholder addresses and every
