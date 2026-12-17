@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Make pinning the easy path (sycee-verify 0.3.10 / @sycee/probe 0.3.6)
+
+A reviewer ran both published packages from a clean install. The four states
+were right, but two human-facing lines over-claimed what an unpinned check had
+established. Both entry points now say what an intact report actually proves,
+and pinning no longer requires pasting a key by hand.
+
+- **A bare `PASS` is gone from the unpinned headline.** `sycee-verify` prints
+  `PASS (unpinned)` and `gates-probe verify` prints `REPORT VALID — report is
+  intact; signature not_pinned`. The `PASS` / `REPORT VALID` token stays first
+  so scripts that grep for it keep working; the qualifier sits on the same line
+  so nobody reading only the headline takes it as a verified signer (§7.3).
+- **The warning states the practical consequence.** Both tools now say that
+  anyone can build an intact report under a key they chose, so "intact" says
+  nothing about who signed. This is the same distinction the machine field
+  `signatureTrust: not_pinned` already carried.
+- **`--signing-key` takes a file or an http(s) URL, not just a literal.** Both
+  CLIs resolve the key themselves — from a file, a JSON object holding it, or a
+  URL the verifier fetches — before checking the record. A key the verifier
+  resolved independently is the whole point of pinning; a wrong key still fails
+  rather than being silently dropped. Added tests for the file, JSON-file and
+  URL paths at both entry points.
+- The tiny leftover from the reviewer's first pass is included: the reassuring
+  closing line is suppressed under a `--require-pinned` policy failure.
+
 ### A green tick over a dead endpoint (0.5.3)
 
 RW-001 is a vector built from a third party's live origin, re-run weekly on

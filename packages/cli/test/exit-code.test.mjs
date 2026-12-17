@@ -1,8 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { spawnSync, execFile } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+
+const execFileAsync = promisify(execFile);
+
+async function runAsync(args) {
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [BIN, ...args], {
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024,
+    });
+    return { status: 0, stdout, stderr };
+  } catch (e) {
+    return { status: e.status ?? 1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
+  }
+}
 
 /**
  * The CLI's exit code is a rule, not an implementation detail.
@@ -54,6 +72,16 @@ test('--require-pinned does not print PASS for a claim that failed the policy', 
   assert.match(r.stdout, /failed policy \(--require-pinned\)/, 'the summary must count it as a policy failure');
 });
 
+test('--require-pinned does not print the reassuring summary under a policy FAIL', () => {
+  const r = run(['--require-pinned', SIGNED]);
+  // 0.3.9: exit 1 and the red FAIL line were right, but the closing sentence
+  // still claimed every receipt reconstructs and says what it claims. A reader
+  // at the bottom of the output saw reassurance above the exit code.
+  assert.equal(r.status, 1);
+  assert.doesNotMatch(r.stdout, /every receipt here reconstructs/, 'no reassurance under a policy failure');
+  assert.doesNotMatch(r.stdout, /every receipt here could have been produced/, 'no reconstruction claim under a policy failure');
+});
+
 test('--require-pinned --json still exits 1, and the JSON names not_pinned', () => {
   const r = run(['--require-pinned', '--json', SIGNED]);
   assert.equal(r.status, 1, 'the policy is the same whether a human or a script is reading');
@@ -84,4 +112,75 @@ test('an unknown option exits 2 with the usage text', () => {
   const r = run(['--no-such-option']);
   assert.equal(r.status, 2, 'argument misuse is exit 2, not a verification verdict');
   assert.match(r.stderr, /unknown option/);
+});
+
+/* ------------------------------------------------------------------ *
+ * 0.3.10 — make pinning the easy path (reviewer condition 3)
+ * ------------------------------------------------------------------ */
+
+test('an unpinned headline reads PASS (unpinned), never a bare pass', () => {
+  const r = run([SIGNED]);
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /PASS \(unpinned\)/, 'the headline must qualify the weaker result');
+  assert.doesNotMatch(r.stdout, /^PASS\s{2}/m, 'no bare PASS headline');
+  assert.match(
+    r.stdout,
+    /anyone can build an intact report under a key they chose/,
+    'the warning must say what an intact report actually establishes',
+  );
+});
+
+test('--signing-key accepts a file holding the bare key', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sycee-key-'));
+  const keyFile = join(dir, 'observer.key');
+  try {
+    writeFileSync(keyFile, `${manifest.signer}\n`, 'utf8');
+    const r = run(['--require-pinned', '--signing-key', keyFile, SIGNED]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /verified/, 'a key read from a file must pin the same as a literal');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--signing-key accepts a file holding a JSON key object', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sycee-key-'));
+  const keyFile = join(dir, 'observer.json');
+  try {
+    writeFileSync(keyFile, JSON.stringify({ public_key: manifest.signer }), 'utf8');
+    const r = run(['--require-pinned', '--signing-key', keyFile, SIGNED]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /verified/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--signing-key accepts an http(s) URL serving the key', async () => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(manifest.signer);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const r = await runAsync(['--require-pinned', '--signing-key', `http://127.0.0.1:${port}/key`, SIGNED]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /verified/, 'a key fetched by the verifier must pin the same as a literal');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('a key file that does not match still fails the pin', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sycee-key-'));
+  const keyFile = join(dir, 'wrong.key');
+  try {
+    writeFileSync(keyFile, 'ed25519:MCowBQYDK2VwAyEAFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\n', 'utf8');
+    const r = run(['--require-pinned', '--signing-key', keyFile, SIGNED]);
+    assert.equal(r.status, 1, 'a resolved-but-wrong key is still a failed pin, not a dropped pin');
+    assert.match(r.stdout, /FAIL|failed/, 'the mismatch must be reported');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

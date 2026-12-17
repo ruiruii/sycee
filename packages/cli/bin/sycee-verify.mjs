@@ -11,7 +11,7 @@
  * Exit codes: 0 all pass, 1 at least one failure, 2 usage error.
  */
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, basename, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refusalRow, verifyClaim, REFUSAL_SCHEMA_VERSION } from '@sycee/core';
@@ -34,6 +34,8 @@ options
   --quiet                print failures only
   --pay-to <address>     pin the payee; a row signed by it is reported, not failed
   --signing-key <key>    pin the signer; a row signed by another key fails
+                         <key> may be a bare ed25519:<b64url>, a path to a file
+                         holding one, or an http(s) URL serving one
   --require-pinned       exit non-zero when a signature is checked against the
                          key carried in the row (that run established nothing
                          about who signed)
@@ -46,7 +48,7 @@ that cannot be reconstructed is the one that lies, and the code is the rule
 it broke.`;
 
 const args = process.argv.slice(2);
-const opts = { json: false, quiet: false, example: false, color: true, payTo: null, signingKey: null, requirePinned: false };
+const opts = { json: false, quiet: false, example: false, color: true, payTo: null, signingKey: null, signingKeyRaw: null, requirePinned: false };
 const files = [];
 
 for (let i = 0; i < args.length; i++) {
@@ -61,7 +63,7 @@ for (let i = 0; i < args.length; i++) {
   }
   else if (a === '--no-color') opts.color = false;
   else if (a === '--pay-to') opts.payTo = args[++i];
-  else if (a === '--signing-key') opts.signingKey = args[++i];
+  else if (a === '--signing-key') opts.signingKeyRaw = args[++i];
   else if (a === '--require-pinned') opts.requirePinned = true;
   else if (a === '--dir') {
     const dir = args[++i];
@@ -328,9 +330,14 @@ function render(r, label, width) {
     if (r.summary) lines.push(`      ${dim(oneLine(r.summary))}`);
   } else {
     const s = r.summary;
+    // 0.3.10: an unpinned pass is a weaker result than a pinned one. Keep the
+    // token "PASS" first so scripts that grep for it keep working, but never
+    // let the headline alone read as "the signer was verified" (reviewer
+    // finding, §7.3). The qualifier is on the same line as the verdict.
+    const unpinnedTitle = !policyFail && r.signatureTrust === 'not_pinned';
     lines.push(policyFail
       ? `${red('FAIL')}  ${label}`
-      : `${green('PASS')}  ${label}`);
+      : `${green('PASS')}${unpinnedTitle ? yellow(' (unpinned)') : ''}  ${label}`);
     lines.push(`      ${s.decision}${s.reason ? ` · ${s.reason}` : ''} · ${s.settlement} · ${s.final ? 'final' : 'not final'}${s.evidence_class ? ` · ${s.evidence_class}` : ''}`);
     if (r.note) lines.push(`      ${dim(r.note)}`);
     if (policyFail) {
@@ -338,7 +345,7 @@ function render(r, label, width) {
     } else if (r.signatureTrust === 'absent') {
       lines.push(`      ${yellow('signature ABSENT — this is a constructor input, not a signed receipt')}`);
     } else if (r.signatureTrust === 'not_pinned') {
-      lines.push(`      ${yellow('signature not_pinned — verified against the key IN THE CLAIM only; pin with --signing-key to verify who signed (§7.3)')}`);
+      lines.push(`      ${yellow('signature not_pinned — checked against the key IN THE CLAIM only; anyone can build an intact report under a key they chose, so "intact" says nothing about who signed. Pin with --signing-key to verify who signed (§7.3)')}`);
     } else {
       lines.push(`      ${dim(`signature ${r.signatureTrust}`)}`);
     }
@@ -363,6 +370,62 @@ function wrap(text, width) {
   if (line) out.push(line);
   return out.length ? out : [''];
 }
+
+/* ------------------------------------------------------------------ *
+ * Resolve the pinned key (0.3.10)
+ * ------------------------------------------------------------------ */
+
+const KEY_RE = /^ed25519:[A-Za-z0-9_-]{16,}$/;
+
+/**
+ * Pull the key out of whatever the observer published. A bare key, a quoted
+ * JSON string, or an object carrying it under any of the names used elsewhere
+ * in the project all work. Anything unrecognised is passed through so the
+ * verifier reports a pin mismatch rather than silently dropping the pin.
+ */
+function keyFromText(text) {
+  const t = String(text).trim();
+  if (KEY_RE.test(t)) return t;
+  try {
+    const j = JSON.parse(t);
+    if (typeof j === 'string' && KEY_RE.test(j.trim())) return j.trim();
+    if (j && typeof j === 'object') {
+      for (const k of ['signing_key', 'signingKey', 'public_key', 'publicKey', 'key']) {
+        if (typeof j[k] === 'string' && KEY_RE.test(j[k].trim())) return j[k].trim();
+      }
+      if (j.signer && typeof j.signer.public_key === 'string' && KEY_RE.test(j.signer.public_key.trim())) {
+        return j.signer.public_key.trim();
+      }
+    }
+  } catch { /* not JSON — fall through */ }
+  return t;
+}
+
+/**
+ * `--signing-key` is a bare key, a path to a file, or an http(s) URL. A key the
+ * verifier resolves itself — from somewhere independent of the record — is the
+ * whole point of pinning (§7.3); a bare key pasted from the record proves only
+ * that the bytes were not altered.
+ */
+async function resolveSigningKey(raw) {
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) {
+    let res;
+    try {
+      res = await fetch(raw);
+    } catch (e) {
+      fail(`could not fetch signing key from ${raw}: ${e.message}`);
+    }
+    if (!res.ok) fail(`could not fetch signing key from ${raw}: HTTP ${res.status}`);
+    return keyFromText(await res.text());
+  }
+  if (existsSync(raw) && statSync(raw).isFile()) {
+    return keyFromText(readFileSync(raw, 'utf8'));
+  }
+  return keyFromText(raw);
+}
+
+opts.signingKey = await resolveSigningKey(opts.signingKeyRaw);
 
 /* ------------------------------------------------------------------ *
  * Run
@@ -410,7 +473,11 @@ if (opts.json) {
   if (policyFailed.length) parts.push(`${policyFailed.length} failed policy (--require-pinned)`);
   const line = parts.join(', ');
   process.stdout.write(`${failed.length || policyFailed.length ? red(line) : green(line)}\n`);
-  if (!failed.length && !opts.quiet) {
+  // A policy failure is a FAIL just like a broken record. Printing the
+  // reassuring "every receipt reconstructs" line underneath it contradicts
+  // the red FAIL above and the exit 1 below (reviewer finding, 0.3.9). The
+  // line is only true when there were no failures of either kind.
+  if (!failed.length && !policyFailed.length && !opts.quiet) {
     const anyNotMeasured = results.some((r) => r.summary?.notMeasured?.length);
     process.stdout.write(`${dim(anyNotMeasured
       ? 'every receipt here reconstructs and says what it claims — see "not measured" for checks this run could not perform.'

@@ -40,10 +40,11 @@ probe options:
 
 verify options:
   <REPORT.json>           A signed report envelope (from --sign --out)
-      --signing-key <key> Pin the observer's key (ed25519:<b64url>). Without it
-                          the signature is checked against the key carried in the
-                          report, which proves the bytes were not altered — not
-                          who signed (§5.5.7 / §7.3)
+      --signing-key <key> Pin the observer's key (ed25519:<b64url>), a path to a
+                          file holding one, or an http(s) URL serving one. Without
+                          it the signature is checked against the key carried in
+                          the report, which proves the bytes were not altered —
+                          not who signed (§5.5.7 / §7.3)
       --require-pinned    Exit non-zero when the signature was checked against the
                           key carried in the report (that run established nothing
                           about who signed)
@@ -80,6 +81,57 @@ async function loadKey(path) {
   if (!path) return null;
   const j = JSON.parse(await readFile(path, 'utf8'));
   return j.privateKey ?? j.private_key ?? j.key ?? null;
+}
+
+/* ------------------------------------------------------------------ *
+ * Resolve the pinned verification key (0.3.6)
+ * ------------------------------------------------------------------ */
+
+const PUBKEY_RE = /^ed25519:[A-Za-z0-9_-]{16,}$/;
+
+/** Pull a public key out of a bare value, a quoted string, or a JSON object. */
+function keyFromText(text) {
+  const t = String(text).trim();
+  if (PUBKEY_RE.test(t)) return t;
+  try {
+    const j = JSON.parse(t);
+    if (typeof j === 'string' && PUBKEY_RE.test(j.trim())) return j.trim();
+    if (j && typeof j === 'object') {
+      for (const k of ['public_key', 'publicKey', 'signing_key', 'signingKey', 'key']) {
+        if (typeof j[k] === 'string' && PUBKEY_RE.test(j[k].trim())) return j[k].trim();
+      }
+      if (j.signer && typeof j.signer.public_key === 'string' && PUBKEY_RE.test(j.signer.public_key.trim())) {
+        return j.signer.public_key.trim();
+      }
+    }
+  } catch { /* not JSON — fall through */ }
+  return t;
+}
+
+/** A key the verifier resolves itself, from a file or URL, is the whole point of pinning. */
+async function resolvePin(raw) {
+  if (!raw) return null;
+  if (/^https?:\/\//i.test(raw)) {
+    let res;
+    try {
+      res = await fetch(raw);
+    } catch (e) {
+      die(`could not fetch signing key from ${raw}: ${e.message}`);
+    }
+    if (!res.ok) die(`could not fetch signing key from ${raw}: HTTP ${res.status}`);
+    return keyFromText(await res.text());
+  }
+  // A path that exists on disk is a file; anything else is a bare key literal.
+  try {
+    const st = await statFile(raw);
+    if (st) return keyFromText(await readFile(raw, 'utf8'));
+  } catch { /* not a path — fall through to the literal */ }
+  return keyFromText(raw);
+}
+
+async function statFile(path) {
+  const { stat } = await import('node:fs/promises');
+  try { return (await stat(path)).isFile() ? true : null; } catch { return null; }
 }
 
 function emit(report, { json, out, signed, verified }) {
@@ -140,7 +192,8 @@ async function cmdVerify(pos, opt) {
   const file = pos[0];
   if (!file) die('verify needs a report file argument.');
   const envelope = JSON.parse(await readFile(file, 'utf8'));
-  const res = verifyReport(envelope, { signingPublicKey: opt['signing-key'] ?? null });
+  const pin = await resolvePin(opt['signing-key']);
+  const res = verifyReport(envelope, { signingPublicKey: pin });
 
   // §7.3: an unpinned check is a weaker result, not a failure — the record is
   // still intact — but the policy flag turns it into a non-zero exit for a
@@ -158,13 +211,14 @@ async function cmdVerify(pos, opt) {
     process.stdout.write(`REPORT INVALID — ${res.error}\n`);
     if (res.signatureTrust) process.stdout.write(`  signature ${res.signatureTrust}\n`);
   } else if (res.signatureTrust === 'not_pinned') {
-    // The old line read "REPORT VALID — signature verifies", which claims more
-    // than an unpinned check established.
+    // 0.3.6: "signature verifies" reads as a verified signer to anyone scanning
+    // the headline. Keep REPORT VALID (the report really is intact) but never
+    // attach a bare "verifies" to it, and say what intact actually establishes.
     process.stdout.write(
-      'REPORT VALID — signature verifies against the key carried in the report\n'
-      + '  signature not_pinned: this proves the bytes were not altered since that\n'
-      + '  key signed them, not that the key belongs to the observer (§5.5.7).\n'
-      + '  Pass --signing-key to verify who signed.\n',
+      'REPORT VALID — report is intact; signature not_pinned\n'
+      + '  checked against the key carried in the report only: anyone can build an\n'
+      + '  intact report under a key they chose, so "intact" says nothing about who\n'
+      + '  signed (§5.5.7 / §7.3). Pass --signing-key (file or URL) to verify who.\n',
     );
     if (policyFail) {
       process.stdout.write('  policy --require-pinned: this run established nothing about who signed.\n');

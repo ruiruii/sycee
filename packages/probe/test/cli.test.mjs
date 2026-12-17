@@ -88,6 +88,38 @@ test('CLI sign then verify round-trips', async () => {
   const verifyRes = await runCli(['verify', signedPath], dir);
   assert.equal(verifyRes.code, 0);
   assert.match(verifyRes.out, /REPORT VALID/);
+  // 0.3.6: an unpinned report is intact, but the headline must not say the
+  // signature "verifies" — that reads as a verified signer (§7.3).
+  assert.doesNotMatch(verifyRes.out, /signature verifies/i, 'no bare "verifies" on an unpinned check');
+  assert.match(verifyRes.out, /anyone can build an\s+intact report/i, 'must state what intact establishes');
+});
+
+test('CLI verify pins the observer through a key file', async () => {
+  const env = JSON.parse(await readFile(signedPath, 'utf8'));
+  const keyPath = join(dir, 'observer.key');
+  await writeFile(keyPath, `${env.signer.public_key}\n`, 'utf8');
+  const { code, out } = await runCli(['verify', '--require-pinned', '--signing-key', keyPath, signedPath], dir);
+  assert.equal(code, 0, out);
+  assert.match(out, /signature verified against the pinned key/i, 'a file pin must verify like a literal');
+});
+
+test('CLI verify pins the observer through an http URL', async () => {
+  const env = JSON.parse(await readFile(signedPath, 'utf8'));
+  const { createServer } = await import('node:http');
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(env.signer.public_key);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const keyUrl = `http://127.0.0.1:${port}/key`;
+    const { code, out } = await runCli(['verify', '--require-pinned', '--signing-key', keyUrl, signedPath], dir);
+    assert.equal(code, 0, out);
+    assert.match(out, /signature verified against the pinned key/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('CLI verify rejects a tampered envelope', async () => {
