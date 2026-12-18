@@ -1,0 +1,19 @@
+{
+  "id": "pinned-wrong-key",
+  "kind": "negative-control",
+  "layer": "signature-trust",
+  "assertion": "A verifier that pins a key which did NOT sign the record MUST report `failed`, never `verified` (SYCEE SPEC §7.3; the vocabulary is verified / not_pinned / failed / absent).",
+  "reference": "SYCEE SPEC §7.3 / §5.5.7; sycee-verify 0.3.7 regression fixed in core 0.5.1 / sycee-verify 0.3.9",
+  "pinned_key_correct": "ed25519:MCowBQYDK2VwAyEATLWr9q15-_WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik",
+  "pinned_key_wrong": "ed25519:MCowBQYDK2VwAyEAdCK5iHWYBo4yxESKlJrbKQ0PTjW54BsO5fGh5gD-JnQ",
+  "signing_key_seed_note": "SIGNER_SEED = 00..01 (32 bytes), WRONG_SEED = 00..02 (32 bytes); both Ed25519.",
+  "expected": {
+    "pin_correct": "verified",
+    "pin_wrong": "failed"
+  },
+  "files": {
+    "canonical_bytes_b64": "receipt.canonical.b64",
+    "signature_b64": "receipt.signature.b64",
+    "vsr": "receipt.vsr.json"
+  }
+}

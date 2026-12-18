@@ -1,0 +1,27 @@
+{
+  "completeness": "unilateral_merchant",
+  "delivery": {
+    "delivered_at": "2026-12-18T00:00:00.000Z",
+    "status": "delivered"
+  },
+  "payment": {
+    "proof_hash": "sha256:abababababababababababababababababababababababababababababababab",
+    "redeem_count": 1,
+    "redeem_resources": [
+      "fixture.pinned-wrong-key.v1"
+    ],
+    "settlement_status": "in_flight"
+  },
+  "protocol": "x402",
+  "resource_id": "fixture.pinned-wrong-key.v1",
+  "result": {
+    "consumed": "unknown"
+  },
+  "schema_version": "sycee/v0.1",
+  "signer": {
+    "agent_id": "fixture:merchant",
+    "key_id": "fixture-key",
+    "public_key": "ed25519:MCowBQYDK2VwAyEATLWr9q15-_WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik",
+    "role": "merchant"
+  }
+}
