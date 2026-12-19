@@ -1,0 +1,48 @@
+{
+  "id": "attempt-replayed",
+  "what": "NEGATIVE CONTROL (attempt only). The record is a valid seller signature — but for a different amount, so its attempt_identity is a different attempt. payTo matches the anchor; only the attempt anchor sees the record does not belong to this request.",
+  "as_of": "2026-12-01T00:30:00.000Z",
+  "anchor": "anchor-observed.json",
+  "request": {
+    "method": "POST",
+    "origin": "https://api.example.com",
+    "path": "/search",
+    "query": "q=x402",
+    "payTo": "0x1234567890abcdef1234567890abcdef12345678",
+    "asset": "USDC",
+    "network": "base",
+    "amount": "0.010000",
+    "scheme": "exact"
+  },
+  "refusal": {
+    "attempt_identity": "sha256:c4bcecb277ab12436a60b10bcc7ef02c521d5dad18b07c794e254326f9836d01",
+    "decision": "refused",
+    "evidence_class": "client_verifiable",
+    "final": true,
+    "key_check": "distinct",
+    "observed_at": "2026-12-01T00:00:00.000Z",
+    "presentation": 1,
+    "protocol": "x402",
+    "reason": "wrong_amount",
+    "reason_detail": "the authorized amount differs from the price",
+    "resource_id": "res_search",
+    "schema_version": "sycee/refusal/v0.2",
+    "settlement": "not_submitted",
+    "signer": {
+      "public_key": "ed25519:MCowBQYDK2VwAyEA5zTqbCtiV95yNV5HKqBaTEh-a0Y8Ap7TBt8vAbVja1g",
+      "role": "merchant"
+    }
+  },
+  "signature": "kcIfvFpu489oDZoHdR3i9O_IsQjaTde8GB0fWVdVlBOsiwmWV8T8QXRHm_QxIxHMJmwKtTfN5xY8i1aCQg4HBg",
+  "expect": {
+    "payToAnchor": {
+      "verdict": "pass",
+      "code": "match"
+    },
+    "attemptAnchor": {
+      "verdict": "fail",
+      "code": "identity_mismatch"
+    },
+    "caughtBy": "attempt anchor only"
+  }
+}

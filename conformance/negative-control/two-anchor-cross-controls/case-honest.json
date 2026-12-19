@@ -1,0 +1,48 @@
+{
+  "id": "honest",
+  "what": "Both anchors agree: the resource advertises the seller payTo, and the refusal record is bound to these request fields.",
+  "as_of": "2026-12-01T00:30:00.000Z",
+  "anchor": "anchor-observed.json",
+  "request": {
+    "method": "POST",
+    "origin": "https://api.example.com",
+    "path": "/search",
+    "query": "q=x402",
+    "payTo": "0x1234567890abcdef1234567890abcdef12345678",
+    "asset": "USDC",
+    "network": "base",
+    "amount": "0.010000",
+    "scheme": "exact"
+  },
+  "refusal": {
+    "attempt_identity": "sha256:0c4be0317a7d18b45ef6f1a3bcb3dcc8315d3bf964af614ca1576a891a15a8c0",
+    "decision": "refused",
+    "evidence_class": "client_verifiable",
+    "final": true,
+    "key_check": "distinct",
+    "observed_at": "2026-12-01T00:00:00.000Z",
+    "presentation": 1,
+    "protocol": "x402",
+    "reason": "wrong_amount",
+    "reason_detail": "the authorized amount differs from the price",
+    "resource_id": "res_search",
+    "schema_version": "sycee/refusal/v0.2",
+    "settlement": "not_submitted",
+    "signer": {
+      "public_key": "ed25519:MCowBQYDK2VwAyEA5zTqbCtiV95yNV5HKqBaTEh-a0Y8Ap7TBt8vAbVja1g",
+      "role": "merchant"
+    }
+  },
+  "signature": "Or4Ss8QqNncHqWx6l3NEW-gipyiNMnwK4auztpBsrA3bAIsncUyxtSBTOYm3ytFi2J3PJkG1NeHmgivczMcXBQ",
+  "expect": {
+    "payToAnchor": {
+      "verdict": "pass",
+      "code": "match"
+    },
+    "attemptAnchor": {
+      "verdict": "pass",
+      "code": "match"
+    },
+    "caughtBy": "none"
+  }
+}

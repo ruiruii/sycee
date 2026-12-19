@@ -1,0 +1,181 @@
+{
+  "name": "sycee-x402-two-anchor-cross-controls",
+  "purpose": "Cross negative controls at the seam between two receipt anchors: the external payTo observation (x402 Verify) and the attempt identity (SYCEE). Each failure mode is caught by exactly one anchor.",
+  "producer": "SYCEE (ruiruii/sycee)",
+  "offered_to": "x402 Verify (verify.micropay.kr) — offered as a shared test vector",
+  "status": "synthetic fixtures — no live data, no per-seller or per-transaction values",
+  "verifier": {
+    "checker": "verify.mjs — node:crypto only, zero dependencies",
+    "reference_cli": "sycee-verify 0.3.10 — all six records pass with --require-pinned --signing-key key-seller.txt",
+    "registry": "https://registry.npmjs.org/sycee-verify"
+  },
+  "signature": {
+    "alg": "Ed25519",
+    "canonicalization": "SYCEE canonicalJSON (UTF-8, keys sorted by code point, no whitespace)",
+    "encoding": "base64url"
+  },
+  "attempt_identity": {
+    "spec": "sycee/attempt/v1",
+    "members": [
+      "method",
+      "origin",
+      "path",
+      "query",
+      "payTo",
+      "asset",
+      "network",
+      "amount",
+      "scheme"
+    ],
+    "separator": "|",
+    "note": "The identity is sha256(spec|method|origin|path|query|payTo|asset|network|amount|scheme), query may be empty."
+  },
+  "keys": {
+    "seller": "ed25519:MCowBQYDK2VwAyEA5zTqbCtiV95yNV5HKqBaTEh-a0Y8Ap7TBt8vAbVja1g",
+    "attacker": "ed25519:MCowBQYDK2VwAyEAfVnFYj3UCnSqTVoyrGRdOz-V2urkwiviVHbdakhvc4I",
+    "derivation": "generateKeyPairFromSeed(seed) — deterministic, reproducible bytes",
+    "seed_seller": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "seed_attacker": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "payto": {
+    "seller": "0x1234567890abcdef1234567890abcdef12345678",
+    "attacker": "0xe0fdf2623752efb3c7618b9b667518252ef4bc01",
+    "note": "attacker payTo = 0x + first 40 hex of sha256(\"x402-two-anchor|attacker-payto\")"
+  },
+  "anchors": {
+    "observed": "anchor-observed.json",
+    "disputed": "anchor-disputed.json",
+    "shape": "x402-payto-observation/v0 — four observers, quorum 3, valid_until"
+  },
+  "cases": [
+    {
+      "file": "case-honest.json",
+      "id": "honest",
+      "sha256": "sha256:c828b683ce1081a4d33cfb7c2c8558a2fbe8a141168465697de79d6a3b5fa79d",
+      "what": "Both anchors agree: the resource advertises the seller payTo, and the refusal record is bound to these request fields.",
+      "anchor": "anchor-observed.json",
+      "as_of": "2026-12-01T00:30:00.000Z",
+      "caughtBy": "none",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        },
+        "attemptAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        }
+      }
+    },
+    {
+      "file": "case-payto-swapped.json",
+      "id": "payto-swapped",
+      "sha256": "sha256:e0fe4d64e252879e9b6c2b55e2d99785d9c30a0b2071dc880267058e63d8d7d1",
+      "what": "NEGATIVE CONTROL (payTo only). The request fields carry the attacker payTo and the seller-signed record is bound to that request, so the attempt anchor passes. Only the external payTo anchor sees that the resource never advertised that address.",
+      "anchor": "anchor-observed.json",
+      "as_of": "2026-12-01T00:30:00.000Z",
+      "caughtBy": "payTo anchor only",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "fail",
+          "code": "differs"
+        },
+        "attemptAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        }
+      }
+    },
+    {
+      "file": "case-attempt-replayed.json",
+      "id": "attempt-replayed",
+      "sha256": "sha256:e4e7dff046d761347de732631bd0d590f335b8e0f93b3fc71176baa6f913d44c",
+      "what": "NEGATIVE CONTROL (attempt only). The record is a valid seller signature — but for a different amount, so its attempt_identity is a different attempt. payTo matches the anchor; only the attempt anchor sees the record does not belong to this request.",
+      "anchor": "anchor-observed.json",
+      "as_of": "2026-12-01T00:30:00.000Z",
+      "caughtBy": "attempt anchor only",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        },
+        "attemptAnchor": {
+          "verdict": "fail",
+          "code": "identity_mismatch"
+        }
+      }
+    },
+    {
+      "file": "case-both-wrong.json",
+      "id": "both-wrong",
+      "sha256": "sha256:3e48ceba47bb083ef8efff1df5aaa0caf5d952718d0aec36ea879afa329a4f39",
+      "what": "Both anchors fail: the request carries the attacker payTo, and the record is the honest base record replayed against it.",
+      "anchor": "anchor-observed.json",
+      "as_of": "2026-12-01T00:30:00.000Z",
+      "caughtBy": "both anchors",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "fail",
+          "code": "differs"
+        },
+        "attemptAnchor": {
+          "verdict": "fail",
+          "code": "identity_mismatch"
+        }
+      }
+    },
+    {
+      "file": "case-anchor-expired.json",
+      "id": "anchor-expired",
+      "sha256": "sha256:5b01502886407bd8bd016ae594122a57148d43c356e31666e0ce7f903b33a9ea",
+      "what": "The record and the request agree, but the observation is read one second after valid_until. A stale anchor is not an anchor.",
+      "anchor": "anchor-observed.json",
+      "as_of": "2026-12-01T01:00:01.000Z",
+      "caughtBy": "payTo anchor only",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "fail",
+          "code": "stale"
+        },
+        "attemptAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        }
+      }
+    },
+    {
+      "file": "case-anchor-quorum-lost.json",
+      "id": "anchor-quorum-lost",
+      "sha256": "sha256:78ff29e5f70bf7c05388055d0f4e2cdd3e867c634ee3d516897fbedf81397cbf",
+      "what": "The record and the request agree, but the observers split 2–2 and no payTo reaches quorum 3. No consensus is not a pass.",
+      "anchor": "anchor-disputed.json",
+      "as_of": "2026-12-01T00:30:00.000Z",
+      "caughtBy": "payTo anchor only",
+      "expect": {
+        "payToAnchor": {
+          "verdict": "fail",
+          "code": "unverifiable"
+        },
+        "attemptAnchor": {
+          "verdict": "pass",
+          "code": "match"
+        }
+      }
+    }
+  ],
+  "replay": "node verify.mjs",
+  "checks": 25,
+  "files": {
+    "anchor-disputed.json": "sha256:03daa6fb43695aa632526c53001f6b22c9160c7ab0075184d53809ba6d42105c",
+    "anchor-observed.json": "sha256:990e7b442cb382ad63bcffc0b8b03ab2e1334977a64e23e1676b91461395df78",
+    "case-anchor-expired.json": "sha256:5b01502886407bd8bd016ae594122a57148d43c356e31666e0ce7f903b33a9ea",
+    "case-anchor-quorum-lost.json": "sha256:78ff29e5f70bf7c05388055d0f4e2cdd3e867c634ee3d516897fbedf81397cbf",
+    "case-attempt-replayed.json": "sha256:e4e7dff046d761347de732631bd0d590f335b8e0f93b3fc71176baa6f913d44c",
+    "case-both-wrong.json": "sha256:3e48ceba47bb083ef8efff1df5aaa0caf5d952718d0aec36ea879afa329a4f39",
+    "case-honest.json": "sha256:c828b683ce1081a4d33cfb7c2c8558a2fbe8a141168465697de79d6a3b5fa79d",
+    "case-payto-swapped.json": "sha256:e0fe4d64e252879e9b6c2b55e2d99785d9c30a0b2071dc880267058e63d8d7d1",
+    "key-attacker.txt": "sha256:fda153678026357403cc66aa53ccdfc2003005ae6f8ba85d153c4f6d39975a14",
+    "key-seller.txt": "sha256:6115a02ddc7228fab1090e94dd1d7202ee6a23f89f80fc2dd6a06e7b403a2846",
+    "verify.mjs": "sha256:413f8722070e5f81bfd587fb699ae765bb111a1d5e3c47991eaf3f60ee0f7e34"
+  }
+}

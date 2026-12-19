@@ -1,0 +1,48 @@
+{
+  "id": "payto-swapped",
+  "what": "NEGATIVE CONTROL (payTo only). The request fields carry the attacker payTo and the seller-signed record is bound to that request, so the attempt anchor passes. Only the external payTo anchor sees that the resource never advertised that address.",
+  "as_of": "2026-12-01T00:30:00.000Z",
+  "anchor": "anchor-observed.json",
+  "request": {
+    "method": "POST",
+    "origin": "https://api.example.com",
+    "path": "/search",
+    "query": "q=x402",
+    "payTo": "0xe0fdf2623752efb3c7618b9b667518252ef4bc01",
+    "asset": "USDC",
+    "network": "base",
+    "amount": "0.010000",
+    "scheme": "exact"
+  },
+  "refusal": {
+    "attempt_identity": "sha256:acb673f3b924e853dbeedffaa0b1eef5ecbc8f827bee4ac67184fd431bb4b36c",
+    "decision": "refused",
+    "evidence_class": "client_verifiable",
+    "final": true,
+    "key_check": "distinct",
+    "observed_at": "2026-12-01T00:00:00.000Z",
+    "presentation": 1,
+    "protocol": "x402",
+    "reason": "wrong_amount",
+    "reason_detail": "the authorized amount differs from the price",
+    "resource_id": "res_search",
+    "schema_version": "sycee/refusal/v0.2",
+    "settlement": "not_submitted",
+    "signer": {
+      "public_key": "ed25519:MCowBQYDK2VwAyEA5zTqbCtiV95yNV5HKqBaTEh-a0Y8Ap7TBt8vAbVja1g",
+      "role": "merchant"
+    }
+  },
+  "signature": "A4ilYzlSX0wHBNJ_Cq8mCxlPx1fLI7zq-Vg_6hEPwTlUlgETSRDnigfhAtIpwE_81dODoIdMYVaFNODsKuaVBw",
+  "expect": {
+    "payToAnchor": {
+      "verdict": "fail",
+      "code": "differs"
+    },
+    "attemptAnchor": {
+      "verdict": "pass",
+      "code": "match"
+    },
+    "caughtBy": "payTo anchor only"
+  }
+}

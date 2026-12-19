@@ -1,0 +1,34 @@
+{
+  "type": "x402-payto-observation/v0",
+  "note": "Same shape, disputed: two observers read the seller payTo, two read the attacker payTo — no value reaches quorum 3.",
+  "resource": {
+    "origin": "https://api.example.com",
+    "path": "/search",
+    "network": "base",
+    "asset": "USDC"
+  },
+  "quorum": 3,
+  "valid_until": "2026-12-01T01:00:00.000Z",
+  "observations": [
+    {
+      "observer": "obs-1",
+      "payTo": "0x1234567890abcdef1234567890abcdef12345678",
+      "observed_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "observer": "obs-2",
+      "payTo": "0x1234567890abcdef1234567890abcdef12345678",
+      "observed_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "observer": "obs-3",
+      "payTo": "0xe0fdf2623752efb3c7618b9b667518252ef4bc01",
+      "observed_at": "2026-12-01T00:00:00.000Z"
+    },
+    {
+      "observer": "obs-4",
+      "payTo": "0xe0fdf2623752efb3c7618b9b667518252ef4bc01",
+      "observed_at": "2026-12-01T00:00:00.000Z"
+    }
+  ]
+}

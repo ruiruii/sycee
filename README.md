@@ -300,7 +300,7 @@ SYCEE is additive, not competitive.
 | **ERC-8183** | On-chain escrow, evaluator verdict | Off-chain, non-custodial consumption evidence |
 | **VCAP / SwarmSync** | Escrowed settlement, delivery proof, reputation | Non-escrow, non-scoring |
 | **ERC-8004** | Agent identity and payment-proof schema | Reserved fields for `consumed` / `redeem_count` |
-| **x402 Verify** | payTo declaration in DNS or a well-known file, witnessed by four observers | Attempt identity: which request a receipt belongs to — see the [joint note](./docs/joint-note-x402-verify.md) |
+| **x402 Verify** | payTo declaration in DNS or a well-known file, witnessed by four observers | Attempt identity: which request a receipt belongs to — see the [joint note](./docs/joint-note-x402-verify.md) and the [two-anchor cross controls](./conformance/negative-control/two-anchor-cross-controls/README.md) |
 
 ## Upstream outreach
 
