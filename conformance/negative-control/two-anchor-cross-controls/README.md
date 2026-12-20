@@ -105,8 +105,10 @@ not a weaker pass.
 Notes that shaped this corpus:
 
 - **No per-observer dump.** The agreed round is `reference.status` (`FINALIZED`
-  when 3 of 4 agree, else `CONFLICT`/`INCOMPLETE`) with `agree_count`,
-  `submit_count`, `quorum` and `workers_total`. Each observer's signed reading
+  when `agree_count >= quorum`, else `CONFLICT`/`INCOMPLETE`) with `agree_count`,
+  `submit_count`, `quorum` and `workers_total` (informational only — the count
+  may grow; the pass condition is agreeing-count vs. quorum, not a fixed total).
+  Each observer's signed reading
   is behind `reference.proof_path`, not returned inline — so the checker reads
   `verdict` as authoritative instead of re-counting observers.
 - **No `valid_until` on the observation.** Freshness is `reference.age_seconds`
@@ -134,10 +136,12 @@ Mapping from SYCEE's shorthand to the real service fields:
 
 1. `target.url/method` and `submitted.offers[0].network/asset` identify the same
    resource as the request (after the mapping above) — else `resource_mismatch`
-2. `reference.status === FINALIZED`, `agree_count >= quorum`, `workers_total = 4`
-   — else `unverifiable`
-3. `reference.is_stale === true` — else (consumer rule) `stale`
-4. `dns.status === "mismatch"` — else `differs`
+2. `reference.status === FINALIZED` and `agree_count >= quorum` — else
+   `unverifiable`. `workers_total` is deliberately **not** a condition: the
+   maintainer may add observers later, so the round is defined by its agreeing
+   count against quorum, not by a fixed observer count.
+3. `reference.is_stale === false` — else (consumer rule) `stale`
+4. `dns.status !== "mismatch"` — else `differs`
 5. otherwise the service's `verdict`: `match` → pass, `differs`/`unverifiable` → fail
 
 **attempt anchor**, in order:

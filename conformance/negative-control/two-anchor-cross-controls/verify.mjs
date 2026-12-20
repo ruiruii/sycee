@@ -101,9 +101,11 @@ function payToAnchor(caseDoc, answer) {
     return { verdict: 'fail', code: 'resource_mismatch', detail: 'network/asset do not match (CAIP-2 / token address)' };
   }
 
-  // (b) an agreed round must have reached quorum (FINALIZED = 3 of 4 agree)
+  // (b) an agreed round must have reached quorum. workers_total is deliberately
+  //     NOT pinned: the maintainer may add observers later (2026-12-20), so the
+  //     only conditions are status FINALIZED and agree_count >= quorum.
   const ref = answer.reference ?? {};
-  if (ref.status !== 'FINALIZED' || ref.agree_count < ref.quorum || ref.workers_total !== 4) {
+  if (ref.status !== 'FINALIZED' || ref.agree_count < ref.quorum) {
     return { verdict: 'fail', code: 'unverifiable', detail: `reference status ${ref.status}, ${ref.agree_count}/${ref.quorum}` };
   }
 

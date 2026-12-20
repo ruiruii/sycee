@@ -49,7 +49,7 @@
       "network": "SYCEE \"base\" → CAIP-2 \"eip155:8453\"",
       "asset": "SYCEE \"USDC\" → Base mainnet token address 0x8335…2913",
       "freshness": "no valid_until; reference.is_stale=true is read as not-a-pass by the consumer (verdict itself does not change)",
-      "consensus": "agreed observer readings are behind reference.proof_path, not returned inline"
+      "consensus": "FINALIZED when agree_count >= quorum; workers_total is informational and may grow; agreed readings are behind reference.proof_path, not returned inline"
     },
     "files": [
       "anchor-honest.json",
@@ -193,6 +193,6 @@
     "case-payto-swapped.json": "sha256:03cc3db95d5237e8431b48173aa8467d6b27506566ba6890783521ddfc40a86e",
     "key-attacker.txt": "sha256:fda153678026357403cc66aa53ccdfc2003005ae6f8ba85d153c4f6d39975a14",
     "key-seller.txt": "sha256:6115a02ddc7228fab1090e94dd1d7202ee6a23f89f80fc2dd6a06e7b403a2846",
-    "verify.mjs": "sha256:c648aa37378c426d9257260b708b7e25f4a65b7221e8b8bfd06f88ca28cda8da"
+    "verify.mjs": "sha256:2cd602100d8bfdb5094803ce2e4b3aa722422d4aa6565e62938ef45753142f3a"
   }
 }
