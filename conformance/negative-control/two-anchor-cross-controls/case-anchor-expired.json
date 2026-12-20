@@ -2,7 +2,7 @@
   "id": "anchor-expired",
   "what": "The record and the request agree, but the observation is read one second after valid_until. A stale anchor is not an anchor.",
   "as_of": "2026-12-01T01:00:01.000Z",
-  "anchor": "anchor-observed.json",
+  "anchor": "anchor-anchor-expired.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

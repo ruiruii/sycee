@@ -2,7 +2,7 @@
   "id": "attempt-replayed",
   "what": "NEGATIVE CONTROL (attempt only). The record is a valid seller signature — but for a different amount, so its attempt_identity is a different attempt. payTo matches the anchor; only the attempt anchor sees the record does not belong to this request.",
   "as_of": "2026-12-01T00:30:00.000Z",
-  "anchor": "anchor-observed.json",
+  "anchor": "anchor-attempt-replayed.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

@@ -2,7 +2,7 @@
   "id": "honest",
   "what": "Both anchors agree: the resource advertises the seller payTo, and the refusal record is bound to these request fields.",
   "as_of": "2026-12-01T00:30:00.000Z",
-  "anchor": "anchor-observed.json",
+  "anchor": "anchor-honest.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

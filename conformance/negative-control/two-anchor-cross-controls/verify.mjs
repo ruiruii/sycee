@@ -9,8 +9,9 @@
  *
  * Two anchors, two failure modes, each catching what the other cannot:
  *
- *   payTo anchor   — what the resource advertises, from an external observation
- *                    (four observers, quorum 3, valid_until).
+ *   payTo anchor   — what the resource advertises, from x402 Verify's REAL
+ *                    response shape: a single agreed round (reference) with a
+ *                    verdict, not a dump of per-observer readings.
  *   attempt anchor — which request the signed record belongs to
  *                    (attempt_identity re-derived from request fields, signature
  *                     verified against the pinned seller key in key-seller.txt).
@@ -19,7 +20,7 @@
  * (`sycee-verify --require-pinned --signing-key key-seller.txt case-*.json`)
  * accepts all six. The controls fail only at an anchor.
  *
- * Nothing here is live; values are fixed fixtures.
+ * Nothing here is live; values are fixed fixtures in x402 Verify's field shape.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
@@ -68,36 +69,61 @@ function canonicalize(value) {
 const canonicalJSON = (value) => JSON.stringify(canonicalize(value));
 
 /* ------------------------------------------------------------------ *
- * 2. Anchor A — payTo (external observation)
+ * 2. Anchor A — payTo (x402 Verify real response shape)
+ *
+ *    The service returns ONE agreed round, not per-observer readings:
+ *      verdict                         match | differs | unverifiable
+ *      target{url,method,monitored}
+ *      submitted.offers[]{scheme,network,asset,pay_to,amount}
+ *      reference{status,agree_count,submit_count,quorum,workers_total,
+ *                slot_time,age_seconds,checked_every,is_stale,outcome,
+ *                anchored,proof_path}
+ *      dns{host,status,valid_until}
+ *
+ *    The agreed observers' signed readings are behind reference.proof_path;
+ *    they are NOT in the response. So the checker reads verdict as the
+ *    authoritative answer and enforces the surrounding fail-closed rules.
  * ------------------------------------------------------------------ */
 
-function payToAnchor(caseDoc, anchor) {
-  const asOf = Date.parse(caseDoc.as_of);
-  const until = Date.parse(anchor.valid_until);
-  if (!Number.isFinite(asOf) || !Number.isFinite(until) || asOf > until) {
-    return { verdict: 'fail', code: 'stale' };
+const NETWORK = { base: 'eip155:8453' };          // SYCEE shorthand → CAIP-2
+const ASSET = { USDC: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' };
+
+function payToAnchor(caseDoc, answer) {
+  const q = caseDoc.request ?? {};
+  const offer = answer.submitted?.offers?.[0] ?? {};
+
+  // (a) resource = exact url + method; network is CAIP-2, asset is a token address
+  const wantUrl = `${q.origin}${q.path}`;
+  if (answer.target?.url !== wantUrl || answer.target?.method !== q.method) {
+    return { verdict: 'fail', code: 'resource_mismatch', detail: 'url/method do not identify the same resource' };
   }
-  const r = anchor.resource ?? {};
-  const q = caseDoc.request;
-  if (r.origin !== q.origin || r.path !== q.path || r.network !== q.network || r.asset !== q.asset) {
-    return { verdict: 'fail', code: 'resource_mismatch' };
+  if (offer.network !== (NETWORK[q.network] ?? q.network) || offer.asset !== (ASSET[q.asset] ?? q.asset)) {
+    return { verdict: 'fail', code: 'resource_mismatch', detail: 'network/asset do not match (CAIP-2 / token address)' };
   }
-  const counts = new Map();
-  for (const o of anchor.observations ?? []) {
-    counts.set(o.payTo, (counts.get(o.payTo) ?? 0) + 1);
+
+  // (b) an agreed round must have reached quorum (FINALIZED = 3 of 4 agree)
+  const ref = answer.reference ?? {};
+  if (ref.status !== 'FINALIZED' || ref.agree_count < ref.quorum || ref.workers_total !== 4) {
+    return { verdict: 'fail', code: 'unverifiable', detail: `reference status ${ref.status}, ${ref.agree_count}/${ref.quorum}` };
   }
-  let consensus = null;
-  let best = 0;
-  for (const [payTo, n] of counts) {
-    if (n > best) { consensus = payTo; best = n; }
+
+  // (c) freshness is a CONSUMER policy, not a verdict change. The maintainer's
+  //     rule: is_stale=true means not a pass, even though verdict stays put.
+  if (ref.is_stale === true) {
+    return { verdict: 'fail', code: 'stale', detail: `age ${ref.age_seconds}s, checked_every ${ref.checked_every}` };
   }
-  if (best < (anchor.quorum ?? Infinity)) {
-    return { verdict: 'fail', code: 'unverifiable' };
+
+  // (d) DNS-declared wallets: mismatch turns the verdict into "differs"
+  const dns = answer.dns ?? {};
+  if (dns.status === 'mismatch') {
+    return { verdict: 'fail', code: 'differs', detail: 'DNS declared wallet does not match' };
   }
-  if (consensus !== q.payTo) {
-    return { verdict: 'fail', code: 'differs' };
-  }
-  return { verdict: 'pass', code: 'match' };
+
+  // (e) the service's authoritative verdict
+  if (answer.verdict === 'differs') return { verdict: 'fail', code: 'differs' };
+  if (answer.verdict === 'unverifiable') return { verdict: 'fail', code: 'unverifiable' };
+  if (answer.verdict === 'match') return { verdict: 'pass', code: 'match' };
+  return { verdict: 'fail', code: 'unverifiable', detail: `unknown verdict ${answer.verdict}` };
 }
 
 /* ------------------------------------------------------------------ *
@@ -170,9 +196,9 @@ const caseFiles = [...declared, ...onDisk.filter((n) => !declared.includes(n))];
 
 for (const file of caseFiles) {
   const doc = JSON.parse(readFileSync(join(here, file), 'utf8'));
-  const anchor = JSON.parse(readFileSync(join(here, doc.anchor), 'utf8'));
+  const answer = JSON.parse(readFileSync(join(here, doc.anchor), 'utf8'));
 
-  const payTo = payToAnchor(doc, anchor);
+  const payTo = payToAnchor(doc, answer);
   const attempt = attemptAnchor(doc);
 
   const exp = doc.expect ?? {};

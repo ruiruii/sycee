@@ -2,7 +2,7 @@
   "id": "payto-swapped",
   "what": "NEGATIVE CONTROL (payTo only). The request fields carry the attacker payTo and the seller-signed record is bound to that request, so the attempt anchor passes. Only the external payTo anchor sees that the resource never advertised that address.",
   "as_of": "2026-12-01T00:30:00.000Z",
-  "anchor": "anchor-observed.json",
+  "anchor": "anchor-payto-swapped.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

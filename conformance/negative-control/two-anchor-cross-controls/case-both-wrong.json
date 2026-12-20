@@ -2,7 +2,7 @@
   "id": "both-wrong",
   "what": "Both anchors fail: the request carries the attacker payTo, and the record is the honest base record replayed against it.",
   "as_of": "2026-12-01T00:30:00.000Z",
-  "anchor": "anchor-observed.json",
+  "anchor": "anchor-both-wrong.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

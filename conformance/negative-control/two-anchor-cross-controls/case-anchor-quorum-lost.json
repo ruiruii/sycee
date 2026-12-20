@@ -2,7 +2,7 @@
   "id": "anchor-quorum-lost",
   "what": "The record and the request agree, but the observers split 2–2 and no payTo reaches quorum 3. No consensus is not a pass.",
   "as_of": "2026-12-01T00:30:00.000Z",
-  "anchor": "anchor-disputed.json",
+  "anchor": "anchor-anchor-quorum-lost.json",
   "request": {
     "method": "POST",
     "origin": "https://api.example.com",

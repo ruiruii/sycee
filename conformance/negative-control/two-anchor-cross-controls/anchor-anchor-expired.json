@@ -1,0 +1,41 @@
+{
+  "type": "x402-verify-answer/v1",
+  "note": "Synthetic fixture in the real response shape of x402 Verify (verify.micropay.kr). No live endpoint and no live observers. The agreed observer readings are behind reference.proof_path and are deliberately not reproduced here — the service returns a verdict, not a per-observer dump.",
+  "verdict": "match",
+  "differences": [],
+  "target": {
+    "url": "https://api.example.com/search",
+    "method": "POST",
+    "monitored": true
+  },
+  "submitted": {
+    "offers": [
+      {
+        "scheme": "exact",
+        "network": "eip155:8453",
+        "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "pay_to": "0x1234567890abcdef1234567890abcdef12345678",
+        "amount": "10000"
+      }
+    ]
+  },
+  "reference": {
+    "status": "FINALIZED",
+    "agree_count": 4,
+    "submit_count": 4,
+    "quorum": 3,
+    "workers_total": 4,
+    "slot_time": "2026-12-01T00:00:00Z",
+    "age_seconds": 7500,
+    "checked_every": "hour",
+    "is_stale": true,
+    "outcome": "offer",
+    "anchored": true,
+    "proof_path": "/v1/rounds/<endpoint_id>/<round_id>?full=true"
+  },
+  "dns": {
+    "host": "api.example.com",
+    "status": "not_declared",
+    "valid_until": null
+  }
+}
