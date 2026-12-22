@@ -89,22 +89,37 @@ async function loadKey(path) {
 
 const PUBKEY_RE = /^ed25519:[A-Za-z0-9_-]{16,}$/;
 
-/** Pull a public key out of a bare value, a quoted string, or a JSON object. */
+/**
+ * Pull a public key out of a bare value, a quoted string, or a JSON object.
+ *
+ * 0.3.7: a key resolved from `--signing-key` must be independent of the report
+ * it is meant to pin. Accepting `signer.public_key` from the input let a
+ * self-signed report pin itself (§5.5.7 / §7.3: the verifier must not take the
+ * key from the record). So anything carrying a `signature` or a `signer` block
+ * returns `null` — "no usable pin" — which verifyReport reports as `not_pinned`,
+ * and `--require-pinned` turns into a non-zero exit. Only a bare key or a key
+ * document's own fields (public_key / signing_key / key) pin.
+ */
 function keyFromText(text) {
   const t = String(text).trim();
   if (PUBKEY_RE.test(t)) return t;
+  let j;
   try {
-    const j = JSON.parse(t);
-    if (typeof j === 'string' && PUBKEY_RE.test(j.trim())) return j.trim();
-    if (j && typeof j === 'object') {
-      for (const k of ['public_key', 'publicKey', 'signing_key', 'signingKey', 'key']) {
-        if (typeof j[k] === 'string' && PUBKEY_RE.test(j[k].trim())) return j[k].trim();
-      }
-      if (j.signer && typeof j.signer.public_key === 'string' && PUBKEY_RE.test(j.signer.public_key.trim())) {
-        return j.signer.public_key.trim();
-      }
+    j = JSON.parse(t);
+  } catch {
+    // Not JSON — treat the whole thing as a bare literal (pass through).
+    return t;
+  }
+  if (typeof j === 'string' && PUBKEY_RE.test(j.trim())) return j.trim();
+  if (j && typeof j === 'object') {
+    // A report carries its signer inside a `signer` block (and a signed
+    // envelope carries a `signature`). Falling back to that key would pin the
+    // report with its own key — refuse, do not pin at all.
+    if (j.signature !== undefined || j.signer !== undefined) return null;
+    for (const k of ['public_key', 'publicKey', 'signing_key', 'signingKey', 'key']) {
+      if (typeof j[k] === 'string' && PUBKEY_RE.test(j[k].trim())) return j[k].trim();
     }
-  } catch { /* not JSON — fall through */ }
+  }
   return t;
 }
 

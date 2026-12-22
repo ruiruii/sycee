@@ -42,5 +42,5 @@ export function isSignatureTrust(value) {
  */
 export const NOT_PINNED_WARNING =
   'signature: verified against the key in the record only — this proves the bytes were not '
-  + 'altered since that key signed them, not that the key belongs to the seller; '
+  + 'altered since that key signed them, not that the key belongs to the claimed signer; '
   + 'pass signingPublicKey to verify who signed (§5.5.7)';

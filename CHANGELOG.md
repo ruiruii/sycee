@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Close the self-signing key-file path (sycee-verify 0.3.11 / @sycee/probe 0.3.7 / @sycee/core 0.5.3)
+
+A reviewer's second pass found that the new `--signing-key` convenience path
+re-introduced the exact bug 0.3.9 → 0.3.10 fixed: the verifier took the key from
+the record.
+
+`keyFromText` fell back to `signer.public_key` when the key file was itself a
+signed record. Pointing `--signing-key` at the record pinned the record with its
+own key, so `gates-probe verify --signing-key rep.json rep.json` printed
+`REPORT VALID — signature verified against the pinned key` and `sycee-verify`
+did the same on a bare signed row — both still exiting 0 under
+`--require-pinned`. A self-signed report "verified" against itself.
+
+- **A key file carrying a `signature` or `signer` block is now refused.** Only a
+  bare key or a key document's own fields (`public_key` / `signing_key` / `key`)
+  pin. A record is not a key document; passing one yields `not_pinned`, and
+  `--require-pinned` turns that into a non-zero exit. Both `keyFromText`
+  implementations (CLI and probe) refuse the same way.
+- **The unpinned warning no longer names the wrong party.** The disclaimer said
+  the key may not "belong to the seller"; for an observer report the signer is
+  the observer. It now reads "the claimed signer", which is accurate for every
+  role. Updated in `@sycee/core` (both the VSR and refusal claim wording) and
+  the tests that assert it.
+- **Regression tests lock the fix at both entry points.** A self-referential key
+  file, and a record passed as a key file, both fail the pin under
+  `--require-pinned` and report `not_pinned` — never a pinned `verified`.
+
 ### Make pinning the easy path (sycee-verify 0.3.10 / @sycee/probe 0.3.6)
 
 A reviewer ran both published packages from a clean install. The four states

@@ -220,7 +220,7 @@ test('a claim verified without a pinned key reports not_pinned, never verified',
   assert.ok(v.notMeasured.includes('signature_signer_pinned'));
   assert.equal(v.checks.signatureResolvedByVerifier, false);
   assert.ok(
-    v.warnings.some((w) => w.includes('not that the key belongs to the seller')),
+    v.warnings.some((w) => w.includes('not that the key belongs to the claimed signer')),
     'the result has to say what the check did not establish',
   );
 });

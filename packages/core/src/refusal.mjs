@@ -1187,7 +1187,7 @@ export function verifyClaim(claim, opts = {}) {
     // warning travels with the result.
     warnings.push(
       'signature: checked against the key inside the claim only — this proves the bytes were not '
-      + 'altered since that key signed them, not that the key belongs to the seller; '
+      + 'altered since that key signed them, not that the key belongs to the claimed signer; '
       + 'pass signingPublicKey to verify who signed (§5.5.7/§7.3)',
     );
   }

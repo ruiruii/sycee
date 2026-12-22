@@ -184,3 +184,29 @@ test('a key file that does not match still fails the pin', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('--signing-key pointing at the record itself must not pin (self-signing)', () => {
+  // 0.3.11: the key-file path fell back to signer.public_key, so pointing
+  // --signing-key at the record pinned the record with its own key and
+  // --require-pinned still exited 0. The record carries a signer/signature
+  // block, so it must be refused: the run is not_pinned, and the policy fails.
+  const r = run(['--require-pinned', '--signing-key', SIGNED, SIGNED]);
+  assert.equal(r.status, 1, 'a self-referential key file must fail the pin');
+  assert.match(r.stdout, /not_pinned/, 'the outcome must be not_pinned');
+  assert.doesNotMatch(r.stdout, /verified/, 'must not claim a pinned verification');
+});
+
+test('--signing-key pointing at a record with a signer block is refused', () => {
+  // Same class as the self-reference: any file carrying a signature/signer
+  // block is not a key document, so it must not pin.
+  const dir = mkdtempSync(join(tmpdir(), 'sycee-key-'));
+  const keyFile = join(dir, 'record.json');
+  try {
+    writeFileSync(keyFile, readFileSync(SIGNED, 'utf8'), 'utf8');
+    const r = run(['--require-pinned', '--signing-key', keyFile, SIGNED]);
+    assert.equal(r.status, 1, 'a record used as a key must fail the pin');
+    assert.match(r.stdout, /not_pinned/, 'the outcome must be not_pinned');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -263,7 +263,7 @@ function check(doc) {
     // A signature is only a claim about *who signed* if the verifier pinned the
     // key itself. Checking against the key carried in the claim proves only that
     // the bytes were not altered since that key signed them — not that the key
-    // belongs to the seller (§5.5.7 / §7.3). §7.3 names the outcome `not_pinned`;
+    // belongs to the claimed signer (§5.5.7 / §7.3). §7.3 names the outcome `not_pinned`;
     // the library reports the same word, so a script reading either one can
     // compare records without a translation table.
     result.signatureTrust = c.signatureTrust;
@@ -382,22 +382,35 @@ const KEY_RE = /^ed25519:[A-Za-z0-9_-]{16,}$/;
  * JSON string, or an object carrying it under any of the names used elsewhere
  * in the project all work. Anything unrecognised is passed through so the
  * verifier reports a pin mismatch rather than silently dropping the pin.
+ *
+ * 0.3.11: a key resolved from `--signing-key` must be independent of the
+ * record it is meant to pin. Accepting `signer.public_key` from the input let
+ * a self-signed record pin itself (§5.5.7 / §7.3: the verifier must not take
+ * the key from the record). So anything carrying a `signature` or a `signer`
+ * block returns `null` — "no usable pin" — which the verifier reports as
+ * `not_pinned`, and `--require-pinned` turns into a non-zero exit. Only a bare
+ * key or a key document's own fields (public_key / signing_key / key) pin.
  */
 function keyFromText(text) {
   const t = String(text).trim();
   if (KEY_RE.test(t)) return t;
+  let j;
   try {
-    const j = JSON.parse(t);
-    if (typeof j === 'string' && KEY_RE.test(j.trim())) return j.trim();
-    if (j && typeof j === 'object') {
-      for (const k of ['signing_key', 'signingKey', 'public_key', 'publicKey', 'key']) {
-        if (typeof j[k] === 'string' && KEY_RE.test(j[k].trim())) return j[k].trim();
-      }
-      if (j.signer && typeof j.signer.public_key === 'string' && KEY_RE.test(j.signer.public_key.trim())) {
-        return j.signer.public_key.trim();
-      }
+    j = JSON.parse(t);
+  } catch {
+    // Not JSON — treat the whole thing as a bare literal (pass through).
+    return t;
+  }
+  if (typeof j === 'string' && KEY_RE.test(j.trim())) return j.trim();
+  if (j && typeof j === 'object') {
+    // A record or claim envelope carries its signer inside a `signature` /
+    // `signer` block. Falling back to that key would pin the record with its
+    // own key — refuse, do not pin at all.
+    if (j.signature !== undefined || j.signer !== undefined) return null;
+    for (const k of ['signing_key', 'signingKey', 'public_key', 'publicKey', 'key']) {
+      if (typeof j[k] === 'string' && KEY_RE.test(j[k].trim())) return j[k].trim();
     }
-  } catch { /* not JSON — fall through */ }
+  }
   return t;
 }
 

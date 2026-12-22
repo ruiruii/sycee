@@ -131,3 +131,13 @@ test('CLI verify rejects a tampered envelope', async () => {
   assert.equal(code, 1);
   assert.match(out, /INVALID/);
 });
+
+test('CLI verify refuses to pin from the report itself (self-signing)', async () => {
+  // 0.3.7: pointing --signing-key at the record must NOT pin the record with
+  // its own signer.public_key. That would let a self-signed report "verify"
+  // against itself under --require-pinned (§5.5.7 / §7.3).
+  const { code, out } = await runCli(['verify', '--require-pinned', '--signing-key', signedPath, signedPath], dir);
+  assert.equal(code, 1, 'a self-referential key file must fail the pin');
+  assert.match(out, /not_pinned/, 'the outcome must be not_pinned, never "verified against the pinned key"');
+  assert.doesNotMatch(out, /signature verified against the pinned key/i, 'must not claim a pinned verification');
+});

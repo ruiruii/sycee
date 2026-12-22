@@ -126,7 +126,7 @@ test('an unpinned verification is reported as not_pinned, never as verified', ()
   assert.equal(report.valid, true);
   assert.equal(report.signatureTrust, SIGNATURE_TRUST.NOT_PINNED, '§7.3 names this outcome');
   assert.ok(
-    report.warnings.some((w) => w.includes('not that the key belongs to the seller')),
+    report.warnings.some((w) => w.includes('not that the key belongs to the claimed signer')),
     'the warning must say what the check did not establish',
   );
 });
