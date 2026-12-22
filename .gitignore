@@ -25,6 +25,9 @@ coverage/
 __pycache__/
 *.pyc
 
+# npm credentials — never commit tokens
+.npmrc
+
 # npm pack
 *.tgz
 
