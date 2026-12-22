@@ -245,7 +245,40 @@ that returns a constant differs from every wrong file, and passes.
 
 ---
 
-## 4. What is not in here
+## 4. t54 Labs — pre-payment trust gate
+
+**Read at:** 2026-12-23. `t54.ai/press`, `t54.ai/blog/t54-labs-raises-5m-seed-round`,
+and the AWS Machine Learning Blog case study on Bedrock AgentCore payments, plus
+public endpoint listings for `x402-secure-api.t54.ai`.
+
+`t54` describes itself as "the trust layer for the agentic economy" and lists
+`x402-secure` among its products: "Identity, intent, risk and evidence controls
+for x402 agent-payment flows". The AWS case study describes `x402-secure` as
+scoring every endpoint before an autonomous agent pays it, through five signals —
+blockchain address history, destination webpage legitimacy, social footprint,
+API live health, and an aggregate risk score — and says the trust check is "a
+deterministic gate, not a model-prompted suggestion"; the model cannot override a
+blocked payment. The same integration uses session-scoped spending limits, IAM
+role separation and credential vaulting. Public endpoint listings show
+pay-per-call x402 tools on Base (`$0.0001–$0.01` per call), including
+`get_overall_score`, `get_api_health`, `get_onchain_trust`, `get_webpage_trust`
+and `get_social_trust`.
+
+**What it bears on:** the pre-payment half of the seam before payTo and attempt
+anchors. All five published signals are observable before money moves; none of
+them reads whether the paid result was consumed downstream. `t54.ai/press` also
+lists "preserve evidence for compliance and accountability" and "lifecycle
+traceability" as platform capabilities; the cited text does not say whether that
+lifecycle extends past settlement.
+
+**What it does not establish:** anything about post-payment consumption, attempt
+binding, or redemption counts. Public figures on transaction volume and funding
+are not reproduced here — this file records documented behaviour, not adoption
+counts. SYCEE's own boundary is stated in [README.md](../README.md).
+
+---
+
+## 5. What is not in here
 
 - **No private conversations.** If it was a DM, it does not go in this file, even when we have
   permission to quote it. A public channel is quotable; the sender chose the audience.

@@ -107,4 +107,14 @@
 
 ---
 
+## 7. 外部坐标 · Ecosystem references（非 SYCEE 锚点）
+
+本节记录可被背景引用的外部玩家，**不是** SYCEE 的公开锚点，也不代表合作关系或联合署名。
+
+- **t54 Labs — 支付前信任门**：`x402-secure` / Trustline 用五个公开信号在 agent 付款前给端点打分，代码层确定性拦截；公开资料见 [`docs/observations.md`](./docs/observations.md) §4（2026-12-23 读）。
+- **可引用的判断**：t54 的存在与机构支持说明「agent 出错时谁承担金融责任」这一上层正在成形，与 SYCEE 此前关于价值在责任层而非微支付本身的分析一致。
+- **不可混淆**：不把 t54 写成 SYCEE 的合作方、投资方或联合署名；不把其融资额/交易量当作我方结论的证据塞进 `observations.md`；不把 Minsu 的 private note 当作公开引用来源。
+
+---
+
 *索引维护：每条锚点锁定 commit permalink；新增锚点时在此登记并更新 CHANGELOG。*
