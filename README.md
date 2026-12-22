@@ -82,7 +82,9 @@ On signature trust: a report can be *intact* without its signer being *trusted*.
 prints `PASS (unpinned)` / `REPORT VALID — report is intact; signature not_pinned`, and
 `--require-pinned` refuses an unpinned result. A pin is resolved independently by the
 verifier — never taken from the record. The reasoning, and the two external reviews that
-drove it, are in the [verifier-discipline note](./docs/verifier-discipline.md).
+drove it, are in the [verifier-discipline note](./docs/verifier-discipline.md). For the full
+list of public notes, test assets, package versions and attribution, see the
+[public anchors index](./docs/public-anchors.md).
 
 The walkthrough buys the same search twice. One result is used, one is thrown away:
 
