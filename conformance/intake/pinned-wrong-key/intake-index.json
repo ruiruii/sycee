@@ -1,0 +1,170 @@
+{
+  "schema": "x402-conformance-intake/index-v1",
+  "case_id": "sycee.negative-control.pinned-wrong-key",
+  "case_title": "Negative control: pinned wrong Ed25519 key must fail, never verify",
+  "source": {
+    "name": "SYCEE",
+    "credit_line": "SYCEE as source",
+    "frozen_revision": {
+      "repo": "https://github.com/ruiruii/sycee",
+      "commit": "36e29ea98c32e8dfec2aa435ed9619dcd1d57898",
+      "path": "conformance/negative-control/pinned-wrong-key"
+    }
+  },
+  "acceptance_criteria": {
+    "fixed_and_synthetic": {
+      "satisfied": true,
+      "detail": "Constructed from deterministic Ed25519 seeds (SIGNER_SEED=00..01, WRONG_SEED=00..02); synthetic resource_id fixture.pinned-wrong-key.v1, synthetic proof_hash sha256:ab*32, settlement_status in_flight. No real seller, buyer, payment, or per-seller data. Inputs and expected outcomes were pinned before any independent run."
+    },
+    "content_addressed": {
+      "satisfied": true,
+      "detail": "Every included file carries a raw sha256 digest over its exact canonical bytes; aggregate digest_value and digest_scope are declared below per §3."
+    },
+    "verdict_explicit": {
+      "satisfied": true,
+      "detail": "Both vectors pre-register expected outcomes and reasons in manifest.json and in the vectors array below; no verdict is decided after a run."
+    },
+    "replayable_offline": {
+      "satisfied": true,
+      "detail": "Independent operator needs only node:crypto and the pinned bytes; no credentials, no network calls to the dataset author, no trust anchor beyond the pinned public keys declared in manifest.json."
+    }
+  },
+  "digest_value": "6a910e5779fad17225918762c0d428951ac24eca14213aebf6be92cbd5743918",
+  "digest_scope": {
+    "canonicalisation": "raw as served — exact bytes on disk, no RFC 8785 JCS or whitespace normalisation; trailing LF included where present",
+    "included_files": [
+      "manifest.json",
+      "receipt.canonical.b64",
+      "receipt.signature.b64",
+      "receipt.vsr.json"
+    ],
+    "sort_order": "ascending lowercase ASCII by relative path",
+    "byte_construction": "For each included file in sort order: relative path + NUL (0x00) + lowercase hex sha256(raw bytes) + LF (0x0a); concatenate all lines, then sha256 the concatenation.",
+    "formula": "sha256(b''.join(f.encode('ascii') + b'\\x00' + sha256(bytes[f]).hexdigest().encode('ascii') + b'\\n' for f in included_files))",
+    "excluded_artifacts": [
+      "intake-index.json (this index)",
+      "checker.mjs (pinned runner; independently pinned under runner)",
+      "README.md (prose)",
+      "SHA256SUMS (digest listing)",
+      "pinned-wrong-key.intake.tar.gz (packaging)"
+    ]
+  },
+  "per_file_sha256": {
+    "manifest.json": "b615e3e4df7856f0e92139738c2ec78999a5faf9ebb8367028820ca13a9c9896",
+    "receipt.canonical.b64": "663d4319f3713a78c11be4ead7d7b44b01e89f69741531b2258bd1342289b273",
+    "receipt.signature.b64": "bf35ae5bd6195995ebd9c4e08561563384effddfe58f4079c4cb8575b254176b",
+    "receipt.vsr.json": "fb642f272ed1ac02c92c96fa8658d30b45640c4b65c365df59c449a1bab7129a"
+  },
+  "expected_counts": {
+    "vectors": 2,
+    "checks": 2,
+    "definition": "A full replay evaluates 2 pinned keys and reports 2 checks; checker.mjs exits 0 with 'OK: both pins behave as asserted (2/2)' and, with --verbose, exactly 2 PASS lines. A replay reporting fewer than 2 checks is partial."
+  },
+  "runner": {
+    "url": "https://raw.githubusercontent.com/ruiruii/sycee/36e29ea98c32e8dfec2aa435ed9619dcd1d57898/conformance/negative-control/pinned-wrong-key/checker.mjs",
+    "sha256": "1a0150bbca969c4c984cc458289819a40cb00dc4b1db6d5f92d64b26e2db73a2",
+    "invocation": "node checker.mjs --verbose",
+    "dependencies": "none (node:crypto only)",
+    "network_at_replay": false
+  },
+  "verdict_vocabulary": {
+    "intake_outcomes": [
+      "valid",
+      "invalid",
+      "not_checked",
+      "absent"
+    ],
+    "sycee_native_mapping": {
+      "valid": "verified",
+      "invalid": "failed"
+    },
+    "reason_vocabulary": [
+      "signature_matches_pinned_key",
+      "signature_not_produced_by_pinned_key",
+      "not_checked",
+      "absent"
+    ],
+    "clarification": "This case is a valid conformance case whose expected verdict for the wrong pin is `invalid`. `invalid` is the verdict the verifier MUST return for that pin, not a claim that the fixture itself is malformed."
+  },
+  "vectors": [
+    {
+      "id": "pin-correct-key",
+      "expected_outcome": "valid",
+      "sycee_expected_verdict": "verified",
+      "reason": "signature_matches_pinned_key",
+      "pin": "ed25519:MCowBQYDK2VwAyEATLWr9q15-_WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik",
+      "pre_registered": true
+    },
+    {
+      "id": "pin-wrong-key",
+      "expected_outcome": "invalid",
+      "sycee_expected_verdict": "failed",
+      "reason": "signature_not_produced_by_pinned_key",
+      "pin": "ed25519:MCowBQYDK2VwAyEAdCK5iHWYBo4yxESKlJrbKQ0PTjW54BsO5fGh5gD-JnQ",
+      "pre_registered": true,
+      "regression_reference": "sycee-verify@0.3.7 wrongly reported `verified` for this pin; fixed in @sycee/core@0.5.1 / sycee-verify@0.3.9."
+    }
+  ],
+  "non_verdicts": {
+    "exercised": false,
+    "declared": [
+      {
+        "outcome": "not_checked",
+        "reason": "this case does not exercise that property"
+      },
+      {
+        "outcome": "absent",
+        "reason": "required evidence does not resolve; an evidence-completeness outcome, not an integrity failure"
+      }
+    ]
+  },
+  "freeze_discipline": {
+    "frozen_before_independent_runs": true,
+    "pinned_commit": "36e29ea98c32e8dfec2aa435ed9619dcd1d57898",
+    "per_file_digests_declared": true,
+    "expected_outcomes_declared": true,
+    "post_run_change_policy": "Any post-run change to inputs or expected outcomes starts a new frozen revision (new commit, new digest declaration); results recorded against this revision are labeled against commit 36e29ea98c32e8dfec2aa435ed9619dcd1d57898."
+  },
+  "provenance": {
+    "blocker": "x402-foundation/x402#4127",
+    "proposal": "x402-foundation/x402#4510",
+    "intake_path": "x402-foundation/x402#4525 (specs/conformance/INTAKE.md)",
+    "independent_replay_anchor": {
+      "operator": "CSOAI-ORG",
+      "commit": "90ca9a357a90076dd7715dd6c40d7943954ee28d",
+      "comment_url": "https://github.com/x402-foundation/x402/issues/4127#issuecomment-7990047128",
+      "result": "upstream checker 2/2, separate Python/OpenSSL checks agreed, altered bytes/signatures rejected",
+      "same_frozen_revision": true
+    }
+  },
+  "files": {
+    "manifest.json": {
+      "path": "manifest.json",
+      "encoding": "utf-8 text; exact bytes as served",
+      "bytes": 922,
+      "sha256": "b615e3e4df7856f0e92139738c2ec78999a5faf9ebb8367028820ca13a9c9896",
+      "content": "{\n  \"id\": \"pinned-wrong-key\",\n  \"kind\": \"negative-control\",\n  \"layer\": \"signature-trust\",\n  \"assertion\": \"A verifier that pins a key which did NOT sign the record MUST report `failed`, never `verified` (SYCEE SPEC §7.3; the vocabulary is verified / not_pinned / failed / absent).\",\n  \"reference\": \"SYCEE SPEC §7.3 / §5.5.7; sycee-verify 0.3.7 regression fixed in core 0.5.1 / sycee-verify 0.3.9\",\n  \"pinned_key_correct\": \"ed25519:MCowBQYDK2VwAyEATLWr9q15-_WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik\",\n  \"pinned_key_wrong\": \"ed25519:MCowBQYDK2VwAyEAdCK5iHWYBo4yxESKlJrbKQ0PTjW54BsO5fGh5gD-JnQ\",\n  \"signing_key_seed_note\": \"SIGNER_SEED = 00..01 (32 bytes), WRONG_SEED = 00..02 (32 bytes); both Ed25519.\",\n  \"expected\": {\n    \"pin_correct\": \"verified\",\n    \"pin_wrong\": \"failed\"\n  },\n  \"files\": {\n    \"canonical_bytes_b64\": \"receipt.canonical.b64\",\n    \"signature_b64\": \"receipt.signature.b64\",\n    \"vsr\": \"receipt.vsr.json\"\n  }\n}\n"
+    },
+    "receipt.canonical.b64": {
+      "path": "receipt.canonical.b64",
+      "encoding": "utf-8 text; exact bytes as served",
+      "bytes": 805,
+      "sha256": "663d4319f3713a78c11be4ead7d7b44b01e89f69741531b2258bd1342289b273",
+      "content": "eyJjb21wbGV0ZW5lc3MiOiJ1bmlsYXRlcmFsX21lcmNoYW50IiwiZGVsaXZlcnkiOnsiZGVsaXZlcmVkX2F0IjoiMjAyNi0xMi0xOFQwMDowMDowMC4wMDBaIiwic3RhdHVzIjoiZGVsaXZlcmVkIn0sInBheW1lbnQiOnsicHJvb2ZfaGFzaCI6InNoYTI1NjphYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiIiwicmVkZWVtX2NvdW50IjoxLCJyZWRlZW1fcmVzb3VyY2VzIjpbImZpeHR1cmUucGlubmVkLXdyb25nLWtleS52MSJdLCJzZXR0bGVtZW50X3N0YXR1cyI6ImluX2ZsaWdodCJ9LCJwcm90b2NvbCI6Ing0MDIiLCJyZXNvdXJjZV9pZCI6ImZpeHR1cmUucGlubmVkLXdyb25nLWtleS52MSIsInJlc3VsdCI6eyJjb25zdW1lZCI6InVua25vd24ifSwic2NoZW1hX3ZlcnNpb24iOiJzeWNlZS92MC4xIiwic2lnbmVyIjp7ImFnZW50X2lkIjoiZml4dHVyZTptZXJjaGFudCIsImtleV9pZCI6ImZpeHR1cmUta2V5IiwicHVibGljX2tleSI6ImVkMjU1MTk6TUNvd0JRWURLMlZ3QXlFQVRMV3I5cTE1LV9XcnZNcjh3bW5ZWE5KbEh0UzRoYldHbnlRYTdmQ2x1aWsiLCJyb2xlIjoibWVyY2hhbnQifX0=\n"
+    },
+    "receipt.signature.b64": {
+      "path": "receipt.signature.b64",
+      "encoding": "utf-8 text; exact bytes as served",
+      "bytes": 87,
+      "sha256": "bf35ae5bd6195995ebd9c4e08561563384effddfe58f4079c4cb8575b254176b",
+      "content": "zXvXgxtH7baeag_PZ20AR4_vdUHzPdlcC9svw7CX94P0KSzdYm2wLay3EAXq3f-UtpHTav1lHp-riJaW5KLPCg\n"
+    },
+    "receipt.vsr.json": {
+      "path": "receipt.vsr.json",
+      "encoding": "utf-8 text; exact bytes as served",
+      "bytes": 726,
+      "sha256": "fb642f272ed1ac02c92c96fa8658d30b45640c4b65c365df59c449a1bab7129a",
+      "content": "{\n  \"completeness\": \"unilateral_merchant\",\n  \"delivery\": {\n    \"delivered_at\": \"2026-12-18T00:00:00.000Z\",\n    \"status\": \"delivered\"\n  },\n  \"payment\": {\n    \"proof_hash\": \"sha256:abababababababababababababababababababababababababababababababab\",\n    \"redeem_count\": 1,\n    \"redeem_resources\": [\n      \"fixture.pinned-wrong-key.v1\"\n    ],\n    \"settlement_status\": \"in_flight\"\n  },\n  \"protocol\": \"x402\",\n  \"resource_id\": \"fixture.pinned-wrong-key.v1\",\n  \"result\": {\n    \"consumed\": \"unknown\"\n  },\n  \"schema_version\": \"sycee/v0.1\",\n  \"signer\": {\n    \"agent_id\": \"fixture:merchant\",\n    \"key_id\": \"fixture-key\",\n    \"public_key\": \"ed25519:MCowBQYDK2VwAyEATLWr9q15-_WrvMr8wmnYXNJlHtS4hbWGnyQa7fCluik\",\n    \"role\": \"merchant\"\n  }\n}\n"
+    }
+  }
+}
