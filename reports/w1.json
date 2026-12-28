@@ -1,6 +1,6 @@
 {
   "method_version": "1.1",
-  "generated_at": "2026-12-21T11:59:00.978Z",
+  "generated_at": "2026-12-28T13:22:37.426Z",
   "tool": "gates-probe",
   "ecosystem": {
     "sources": [
@@ -16,7 +16,7 @@
       }
     ],
     "total_listed": 150,
-    "distinct_origins": 79,
+    "distinct_origins": 77,
     "sellers": [
       {
         "origin": "https://agentres.dev",
@@ -49,15 +49,21 @@
         "facilitators": []
       },
       {
+        "origin": "https://api.vapinetwork.ai",
+        "resourceCount": 5,
+        "sampleResource": "https://api.vapinetwork.ai/shim/lifi/chains",
+        "facilitators": []
+      },
+      {
         "origin": "https://agent.atinamos.co.uk",
         "resourceCount": 4,
         "sampleResource": "https://agent.atinamos.co.uk/agent/buyer-check",
         "facilitators": []
       },
       {
-        "origin": "https://agent.pocket.network",
-        "resourceCount": 3,
-        "sampleResource": "https://agent.pocket.network/v1/agentsearch-web-search-v1",
+        "origin": "https://api.kadec0.xyz",
+        "resourceCount": 4,
+        "sampleResource": "https://api.kadec0.xyz/v1/token-price",
         "facilitators": []
       },
       {
@@ -67,15 +73,21 @@
         "facilitators": []
       },
       {
-        "origin": "https://api.kadec0.xyz",
-        "resourceCount": 3,
-        "sampleResource": "https://api.kadec0.xyz/v1/token-price",
+        "origin": "https://agent.massive.com",
+        "resourceCount": 2,
+        "sampleResource": "https://agent.massive.com/v2/aggs/ticker/:stocksTicker/range/:multiplier/:timespan/:from/:to",
         "facilitators": []
       },
       {
-        "origin": "https://agent.massive.com",
+        "origin": "https://agent.pocket.network",
         "resourceCount": 2,
-        "sampleResource": "https://agent.massive.com/v2/reference/news",
+        "sampleResource": "https://agent.pocket.network/v1/agentsearch-web-search-v1",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.bitrefill.com",
+        "resourceCount": 2,
+        "sampleResource": "https://api.bitrefill.com/x402/gift-cards/search",
         "facilitators": []
       },
       {
@@ -85,9 +97,9 @@
         "facilitators": []
       },
       {
-        "origin": "https://blockrun.ai",
+        "origin": "https://glim.sh",
         "resourceCount": 2,
-        "sampleResource": "https://blockrun.ai/api/v1/chat/completions",
+        "sampleResource": "https://glim.sh/api/v1/twitter/search",
         "facilitators": []
       },
       {
@@ -103,27 +115,9 @@
         "facilitators": []
       },
       {
-        "origin": "https://win.oneshotagent.com",
-        "resourceCount": 2,
-        "sampleResource": "https://win.oneshotagent.com/v1/tools/search",
-        "facilitators": []
-      },
-      {
-        "origin": "https://x402.asterpay.io",
-        "resourceCount": 2,
-        "sampleResource": "https://x402.asterpay.io/v2/x402/agent-readiness",
-        "facilitators": []
-      },
-      {
         "origin": "https://x402.clashofcoins.com",
         "resourceCount": 2,
         "sampleResource": "https://x402.clashofcoins.com/shop/x402/buy",
-        "facilitators": []
-      },
-      {
-        "origin": "https://x402.telnyx.com",
-        "resourceCount": 2,
-        "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
         "facilitators": []
       },
       {
@@ -169,12 +163,6 @@
         "facilitators": []
       },
       {
-        "origin": "https://api-onchain.optimai.network",
-        "resourceCount": 1,
-        "sampleResource": "https://api-onchain.optimai.network/external/v1/x402/search",
-        "facilitators": []
-      },
-      {
         "origin": "https://api.402rates.com",
         "resourceCount": 1,
         "sampleResource": "https://api.402rates.com/v1/ping",
@@ -193,39 +181,27 @@
         "facilitators": []
       },
       {
-        "origin": "https://api.arkm.com",
-        "resourceCount": 1,
-        "sampleResource": "https://api.arkm.com/x402/intelligence/address",
-        "facilitators": []
-      },
-      {
-        "origin": "https://api.bitrefill.com",
-        "resourceCount": 1,
-        "sampleResource": "https://api.bitrefill.com/x402/gift-cards/search",
-        "facilitators": []
-      },
-      {
-        "origin": "https://api.chit402.com",
-        "resourceCount": 1,
-        "sampleResource": "https://api.chit402.com/v1/chat/completions",
-        "facilitators": []
-      },
-      {
         "origin": "https://api.clawfetch.ai",
         "resourceCount": 1,
         "sampleResource": "https://api.clawfetch.ai/fetch",
         "facilitators": []
       },
       {
-        "origin": "https://api.flashpoint.ai",
+        "origin": "https://api.crawlwitness.com",
         "resourceCount": 1,
-        "sampleResource": "https://api.flashpoint.ai/mcp",
+        "sampleResource": "https://api.crawlwitness.com/v1/can-use",
         "facilitators": []
       },
       {
-        "origin": "https://api.gadgethumans.com",
+        "origin": "https://api.fastaf.co",
         "resourceCount": 1,
-        "sampleResource": "https://api.gadgethumans.com/uuid",
+        "sampleResource": "https://api.fastaf.co/x402/v1/serp",
+        "facilitators": []
+      },
+      {
+        "origin": "https://api.flashpoint.ai",
+        "resourceCount": 1,
+        "sampleResource": "https://api.flashpoint.ai/mcp",
         "facilitators": []
       },
       {
@@ -241,6 +217,12 @@
         "facilitators": []
       },
       {
+        "origin": "https://api.onesource.io",
+        "resourceCount": 1,
+        "sampleResource": "https://api.onesource.io/api/chain/block-number",
+        "facilitators": []
+      },
+      {
         "origin": "https://api.opencheap.si",
         "resourceCount": 1,
         "sampleResource": "https://api.opencheap.si/v1/chat/completions",
@@ -250,18 +232,6 @@
         "origin": "https://api.stablecoingateways.com",
         "resourceCount": 1,
         "sampleResource": "https://api.stablecoingateways.com/v1/fx/rates",
-        "facilitators": []
-      },
-      {
-        "origin": "https://api.vapinetwork.ai",
-        "resourceCount": 1,
-        "sampleResource": "https://api.vapinetwork.ai/native/evm/encode-call",
-        "facilitators": []
-      },
-      {
-        "origin": "https://api.zkrobotics.fr",
-        "resourceCount": 1,
-        "sampleResource": "https://api.zkrobotics.fr/x402/weather/forecast",
         "facilitators": []
       },
       {
@@ -277,15 +247,33 @@
         "facilitators": []
       },
       {
+        "origin": "https://blockrun.ai",
+        "resourceCount": 1,
+        "sampleResource": "https://blockrun.ai/api/v1/chat/completions",
+        "facilitators": []
+      },
+      {
         "origin": "https://brasil-dados-api.onrender.com",
         "resourceCount": 1,
         "sampleResource": "https://brasil-dados-api.onrender.com/cambio",
         "facilitators": []
       },
       {
+        "origin": "https://charterhome.dev",
+        "resourceCount": 1,
+        "sampleResource": "https://charterhome.dev/v1/rent",
+        "facilitators": []
+      },
+      {
         "origin": "https://coingecko.use.x402atlas.com",
         "resourceCount": 1,
         "sampleResource": "https://coingecko.use.x402atlas.com/price",
+        "facilitators": []
+      },
+      {
+        "origin": "https://console.ax1.vc",
+        "resourceCount": 1,
+        "sampleResource": "https://console.ax1.vc/api/dashboard/q-verdict/resource",
         "facilitators": []
       },
       {
@@ -319,15 +307,21 @@
         "facilitators": []
       },
       {
-        "origin": "https://glim.sh",
+        "origin": "https://gas.apitoll.cloud",
         "resourceCount": 1,
-        "sampleResource": "https://glim.sh/api/v1/twitter/search",
+        "sampleResource": "https://gas.apitoll.cloud/v1/base/gas",
         "facilitators": []
       },
       {
         "origin": "https://glyphcall.com",
         "resourceCount": 1,
         "sampleResource": "https://glyphcall.com/weather/forecast",
+        "facilitators": []
+      },
+      {
+        "origin": "https://inferrail-cost-gateway.onrender.com",
+        "resourceCount": 1,
+        "sampleResource": "https://inferrail-cost-gateway.onrender.com/read/v1/page",
         "facilitators": []
       },
       {
@@ -355,21 +349,9 @@
         "facilitators": []
       },
       {
-        "origin": "https://onchainpulse.theaslangroupllc.com",
-        "resourceCount": 1,
-        "sampleResource": "https://onchainpulse.theaslangroupllc.com/api/facet/honeypot",
-        "facilitators": []
-      },
-      {
         "origin": "https://ontarioprotocol.com",
         "resourceCount": 1,
         "sampleResource": "https://ontarioprotocol.com/api/x402/base/gas",
-        "facilitators": []
-      },
-      {
-        "origin": "https://paid-md.hihat.workers.dev",
-        "resourceCount": 1,
-        "sampleResource": "https://paid-md.hihat.workers.dev/md",
         "facilitators": []
       },
       {
@@ -379,15 +361,21 @@
         "facilitators": []
       },
       {
-        "origin": "https://readx.sh",
+        "origin": "https://pulse.rdxdata.xyz",
         "resourceCount": 1,
-        "sampleResource": "https://readx.sh/api/search/tweets",
+        "sampleResource": "https://pulse.rdxdata.xyz/v1/pulse/market",
         "facilitators": []
       },
       {
         "origin": "https://rubric-protocol.com",
         "resourceCount": 1,
         "sampleResource": "https://rubric-protocol.com/v1/x402/hedera-facts/exchange-rate",
+        "facilitators": []
+      },
+      {
+        "origin": "https://search.cyberwarex.com",
+        "resourceCount": 1,
+        "sampleResource": "https://search.cyberwarex.com/search",
         "facilitators": []
       },
       {
@@ -409,12 +397,6 @@
         "facilitators": []
       },
       {
-        "origin": "https://store.agentexchange.work",
-        "resourceCount": 1,
-        "sampleResource": "https://store.agentexchange.work/weather/forecast",
-        "facilitators": []
-      },
-      {
         "origin": "https://tariffmonkee.com",
         "resourceCount": 1,
         "sampleResource": "https://tariffmonkee.com/paid/ping",
@@ -424,6 +406,12 @@
         "origin": "https://theartillerist.com",
         "resourceCount": 1,
         "sampleResource": "https://theartillerist.com/api/v1/x402-trial",
+        "facilitators": []
+      },
+      {
+        "origin": "https://vibesprings.net",
+        "resourceCount": 1,
+        "sampleResource": "https://vibesprings.net/api/price/btc-usd",
         "facilitators": []
       },
       {
@@ -445,6 +433,12 @@
         "facilitators": []
       },
       {
+        "origin": "https://win.oneshotagent.com",
+        "resourceCount": 1,
+        "sampleResource": "https://win.oneshotagent.com/v1/tools/search",
+        "facilitators": []
+      },
+      {
         "origin": "https://www.blockchainiq.co",
         "resourceCount": 1,
         "sampleResource": "https://www.blockchainiq.co/api/x402/v1/brief",
@@ -454,12 +448,6 @@
         "origin": "https://www.trezalabs.com",
         "resourceCount": 1,
         "sampleResource": "https://www.trezalabs.com/api/x402/video",
-        "facilitators": []
-      },
-      {
-        "origin": "https://x402-data-api.sigrunner.workers.dev",
-        "resourceCount": 1,
-        "sampleResource": "https://x402-data-api.sigrunner.workers.dev/crypto/prices",
         "facilitators": []
       },
       {
@@ -475,15 +463,15 @@
         "facilitators": []
       },
       {
-        "origin": "https://x402.ottoai.services",
-        "resourceCount": 1,
-        "sampleResource": "https://x402.ottoai.services/weather",
-        "facilitators": []
-      },
-      {
         "origin": "https://x402.tbs-digital.com",
         "resourceCount": 1,
         "sampleResource": "https://x402.tbs-digital.com/weather/current",
+        "facilitators": []
+      },
+      {
+        "origin": "https://x402.telnyx.com",
+        "resourceCount": 1,
+        "sampleResource": "https://x402.telnyx.com/v1/chat/completions/_t/deepseek-v4.1-flash",
         "facilitators": []
       },
       {
@@ -497,18 +485,18 @@
   },
   "authority": {
     "scanned": 17,
-    "reachable": 14,
+    "reachable": 13,
     "posture": {
-      "settlement-only": 13,
+      "settlement-only": 12,
       "signed-receipt": 1,
-      "unreachable": 3
+      "unreachable": 4
     }
   },
   "seller": {
-    "scanned": 79,
-    "reachable": 79,
+    "scanned": 77,
+    "reachable": 77,
     "posture": {
-      "no-evidence": 79
+      "no-evidence": 77
     }
   },
   "verdicts": [],
