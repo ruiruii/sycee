@@ -114,3 +114,12 @@ test('an already-observed settled proof is not downgraded by weaker observations
   await store.recordSettlement('sha256:proof', 'absent');
   assert.equal((await store.get('sha256:proof')).settlement, 'settled');
 });
+
+test('Redis-like pending and settled observations are monotonic under concurrent weaker writes', async () => {
+  const store=redisStore(fakeRedis());const proof='sha256:monotonic';
+  await store.incr(proof,'route');
+  await Promise.all([store.recordSettlement(proof,'in_flight'),store.recordSettlement(proof,'absent')]);
+  assert.equal((await store.get(proof)).settlement,'in_flight');
+  await Promise.all([store.recordSettlement(proof,'settled'),store.recordSettlement(proof,'absent'),store.recordSettlement(proof,'in_flight')]);
+  assert.equal((await store.get(proof)).settlement,'settled');
+});

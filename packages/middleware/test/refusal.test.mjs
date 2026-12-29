@@ -442,3 +442,73 @@ test('concurrent presentations reserve ordinals in ingress order, not completion
   assert.equal(JSON.parse(a.state.body).refusal_receipt.refusal.presentation, 1);
   assert.equal(JSON.parse(b.state.body).refusal_receipt.refusal.presentation, 2);
 });
+
+for (const [rail, stored, expectedReason] of [
+  ['pending', 'in_flight', 'replay_in_flight'],
+  ['settled', 'settled', 'replay_already_settled'],
+]) {
+  test(`trusted false/${rail} persists rail evidence for the same proof and second arrival`, async () => {
+    let calls = 0;
+    const gates = makeGates({ replayPolicy: 'refuse', verifyPayment: async () =>
+      ++calls === 1 ? {ok:false,reason:'commercial_refusal',settlement:rail} : {ok:true} });
+    const handler = gates.guard(async () => assert.fail('a refused payment must not run the handler'));
+    const original = fakeResponse(), repeat = fakeResponse();
+    await handler(req({'payment-signature':'one-proof'}), original);
+    const first = JSON.parse(original.state.body).refusal_receipt.refusal;
+    assert.equal(first.settlement,rail);
+    assert.equal(first.final,rail === 'settled');
+    assert.equal((await gates.store.get(sha256('one-proof'))).settlement,stored);
+    assert.equal(await gates.store.get(sha256('another-proof')),null);
+    await handler(req({'payment-signature':'one-proof'}), repeat);
+    const second=JSON.parse(repeat.state.body).refusal_receipt.refusal;
+    assert.equal(second.reason,expectedReason);
+    assert.equal(second.settlement,rail);
+    assert.equal(second.final,rail === 'settled');
+    assert.equal((await gates.store.get(sha256('one-proof'))).settlement,stored);
+  });
+}
+
+test('new same-proof trusted pending observation supersedes absence and refuses third arrival', async () => {
+  const verdicts=[
+    {ok:false,reason:'commercial_refusal',settlement:'not_submitted'},
+    {ok:false,reason:'commercial_refusal',settlement:'pending'},
+    {ok:true},
+  ];
+  const gates=makeGates({replayPolicy:'refuse',verifyPayment:async()=>verdicts.shift()});
+  const guarded=gates.guard(async()=>assert.fail('known pending proof must not run handler'));
+  const proof='absence-then-pending';
+  for(const [stored,settlement,reason] of [
+    ['absent','not_submitted','commercial_refusal'],
+    ['in_flight','pending','commercial_refusal'],
+    ['in_flight','pending','replay_in_flight'],
+  ]){
+    const res=fakeResponse();
+    await guarded(req({'payment-signature':proof}),res);
+    assert.equal(res.statusCode,402);
+    const row=JSON.parse(res.state.body).refusal_receipt.refusal;
+    assert.equal(row.settlement,settlement);
+    assert.equal(row.reason,reason);
+    assert.equal((await gates.store.get(sha256(proof))).settlement,stored);
+  }
+});
+
+test('repeat explicit absence/unknown cannot erase pending or settled proof evidence', async () => {
+  const observations=['pending','not_submitted','unknown','settled','pending','not_submitted'];
+  const gates=makeGates({verifyPayment:async()=>({ok:false,reason:'commercial_refusal',settlement:observations.shift()})});
+  const handler=gates.guard(async()=>assert.fail());
+  for(const expected of ['in_flight','in_flight','in_flight','settled','settled','settled']){
+    await handler(req({'payment-signature':'same-monotonic-proof'}),fakeResponse());
+    assert.equal((await gates.store.get(sha256('same-monotonic-proof'))).settlement,expected);
+  }
+});
+
+test('atomic per-arrival count reaches verifier even after another increment', async () => {
+  const arrivals=[];
+  const gates=makeGates({verifyPayment:async(proof,_req,arrival)=>{
+    assert.equal(Object.isFrozen(arrival),true);assert.equal(arrival.proofHash,sha256(proof));
+    arrivals.push(arrival); return {ok:false,reason:'commercial_refusal',settlement:'unknown'};
+  }});
+  const handler=gates.guard(async()=>assert.fail());
+  await Promise.all([handler(req({'payment-signature':'race'}),fakeResponse()),handler(req({'payment-signature':'race'}),fakeResponse())]);
+  assert.deepEqual(arrivals.map(a=>[a.redemptionCount,a.firstPresentation]).sort((a,b)=>a[0]-b[0]),[[1,true],[2,false]]);
+});

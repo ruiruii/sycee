@@ -255,21 +255,74 @@ const gates = createGates({
 app.get('/search', gates.guard(async () => ({ status: 200, body: { ok: true } })));
 ```
 
-For direct Node/Express responses, receipt headers can only be attached before
-headers have been sent. If the application already committed headers, the signed
-result can be returned locally or captured by a configured `onReceipt(envelope)`
-callback (also for a late stream completion); do not promise the client received
-a receipt header. Prefer returning the response descriptor above.
+For real Node/Express responses (including returned descriptors), `end()` only
+queues bytes. Merchant-side delivery is signed locally after `finish`; close/error
+before finish records partial/failed delivery. No final delivery receipt header
+or embedded `_gates` payload is emitted on that path. Configure `onReceipt(envelope)`
+to capture the evidence, including late stream completion, and distribute it over
+a separate authorized channel. This changes wire-receipt compatibility for native
+HTTP responses; synchronous response adapters retain their wire receipt behavior.
+Even `finish` is not proof the buyer received or consumed the result. Native
+responses still publish the already-known `x-sycee-members` diagnostics
+(with query null) and both settlement-status aliases before finish; these are
+not final delivery evidence. Delivery-dependent settlement consistency is
+reported only by evaluating final evidence.
+
+For actual HTTP clients, opt in with both `nativeReceiptUrlFor({receiptId})`
+and `onReceipt(envelope, arrival)`. The middleware advertises a same-origin
+absolute-path lookup URL and `x-sycee-receipt-state: pending`, never signed
+pre-finish delivery. Each arrival gets an independent opaque receipt ID. Your
+application must implement the authorized lookup route and persist only the
+final local envelope after finish/close/error. A pending, missing, or expired
+receipt is not proof of non-delivery. The loopback minimal server/client show
+the full retrieval flow; their bounded in-memory capability map (1,000 entries, 5-minute expiry) is demo-only,
+not production access control. Keep receipt capabilities confidential and use
+a durable, authenticated or securely scoped lookup service in production.
+
+On a successful deferred response the buyer SDK initially signs only a
+conservative `partial` observation (`_vendor.buyer_delivery_observation:
+headers_only`): headers arrived, full-body completion is unconfirmed, and no
+payload byte count is asserted. It does not force a body read. After observing
+the complete body, call `response.gates.attestDelivery('delivered')`; report
+`partial`, `failed`, or `timeout` instead if observed. This is the caller's
+attestation, not independent proof. Attachment of a merchant receipt cannot
+upgrade the buyer's delivery observation. L2 means both signed artifacts are
+present and match the linkage criteria, not that delivery observations agree.
+
+After observing the HTTP response, a buyer may explicitly retrieve the
+advertised URL using its own authorized transport. Do not blindly follow a
+seller-supplied URL. Then call
+`response.gates.attachMerchantReceipt(envelope, {merchantKey: pinnedKey})`:
+the SDK verifies the signature, merchant role, proof, independently derived
+attempt identity and original redemption count before attaching it. It does
+not infer buyer usage, fetch any URL automatically or turn missing evidence
+into failure. Old synchronous adapters continue carrying their direct receipt.
+Without opt-in, native clients have no automatic merchant receipt retrieval;
+legacy or unmarked responses retain the existing status-only buyer semantics
+and must not be treated as proof of full body delivery. The native path
+requires application lookup storage and an updated buyer SDK for pairing.
+
 
 Persistent stores must implement atomic `nextPresentation(attemptId)`: presentation
 ordinals are per attempt identity, not per proof. Existing D1 installations must apply
-`examples/demo-merchant/migrations/0002_presentation_counters.sql` before paid handling.
+`examples/demo-merchant/migrations/0002_presentation_counters.sql` and
+`0003_legacy_redemption_history.sql` before paid handling. Migration 0003 also checks
+legacy redemptions without persisted attempts.
 Quiesce old writers before migration; mixed old/new workers are not supported.
 Legacy rows without a consistent presentation history require an operator-approved
 archive/reconciliation and new ledger epoch rather than silently restarting numbering;
 legacy state fails closed. These are local compatibility changes, not a completed rollout.
 
-**Agent side.** `createSpend` wraps `fetch`, captures the merchant receipt, and lets the
+The optional third `verifyPayment(proof, req, arrival)` argument is an immutable
+arrival snapshot (`proofHash`, `redemptionCount`, `firstPresentation`); use it to
+identify the first owner instead of rereading a mutable count. Existing two-argument
+hooks remain callable. The hook is responsible for observing the payment rail:
+on a refusal, `settlement` must describe an explicit trusted observation about
+the same proof (`pending`, `settled`, or authoritative first-arrival
+`not_submitted`); otherwise return `unknown` or omit it. `ok:false` and
+the refusal reason alone do not establish absence. A newer explicit pending observation can supersede prior absence, but must never replace settled.
+
+**Agent side.** `createSpend` wraps `fetch`, captures the merchant receipt when available, and lets the
 runtime state what happened to the result.
 
 ```js

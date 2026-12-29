@@ -28,6 +28,7 @@ const say = (s = '') => process.stdout.write(`${s}\n`);
 const head = (s) => say(`\n${s}\n${RULE}`);
 
 // ---------------------------------------------------------------- seller side
+const merchantReceipts = [];
 const gates = createGates({
   resourceId: 'search.v1',
   protocol: 'x402',
@@ -40,7 +41,7 @@ const gates = createGates({
   agentId: 'demo:merchant',
   keyId: 'demo-01',
   store: memoryStore(),
-  attachReceipt: true,
+  onReceipt: receipt => merchantReceipts.push(receipt),
 });
 
 const server = http.createServer(async (req, res) => {
@@ -67,8 +68,8 @@ function makeAgent(proof) {
   });
 }
 
-const receiptFrom = (res) =>
-  JSON.parse(Buffer.from(res.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'));
+const receiptFrom = () => merchantReceipts.at(-1);
+// Merchant evidence is local after finish; this in-process example combines both sides.
 
 try {
   head('CALL 1 — the result is used');
@@ -127,10 +128,10 @@ try {
   }
 
   head('THE POINT');
-  say('  Both calls: HTTP 200, charged, delivered, receipted.');
+  say('  Both synthetic calls: HTTP 200, merchant-side finish recorded.');
   say('  One was used. One was idle spend. Only the buyer could say which.');
   say('');
-  say('  A delivery receipt can prove the bytes arrived.');
+  say('  A delivery receipt records merchant-side finish, not proof the bytes arrived.');
   say('  It cannot prove the bytes were worth paying for.');
 } finally {
   await new Promise((r) => server.close(r));

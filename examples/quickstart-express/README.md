@@ -24,17 +24,15 @@ content-type: application/json
 {"error":"payment_required","gates_spec":"v0.1","resource":"search.v1","accepts":[{"protocol":"x402","scheme":"exact","network":"eip155:8453","payTo":"0x00000000000000000000000000000000000000bb","asset":"USDC","amount":"0.010000","price":{"value":"0.010000","currency":"USDC"},"identity_spec":"sycee/attempt/v1","identity_members":["method","origin","path","query","payTo","asset","network","amount","scheme"],"note":"Include a payment proof. SYCEE only records its hash."}]}
 ```
 
-**2. First use of a proof → 200 with receipt**
+**2. First use of a proof → 200; local receipt after finish**
 
 ```
 HTTP/1.1 200 OK
 x-gates-proof-hash: sha256:5b805f003aa8fc6cb70ff60e8ffbccbdb3e932ad8892c220395058b4462cb886
 x-gates-redeem-count: 1
-x-gates-receipt: eyJzaWduYXR1cmUiOiI1NXBrYnBrVmwyQkNiVGd6SGRSN3BGVUszaEc3WHFG…   (base64url VSR, also in the body under `_gates`)
-x-gates-receipt-url: http://localhost:3111/receipt/5b805f003aa8fc6c
 x-gates-settlement-status: settled
 
-{"query":"hello","results":[{"title":"Result for \"hello\"","url":"https://example.com/?q=hello"}],"_gates":{…}}
+{"query":"hello","results":[{"title":"Result for \"hello\"","url":"https://example.com/?q=hello"}]}
 ```
 
 **3. The same proof again → `redeem_count` goes up**
@@ -116,7 +114,9 @@ const gates = createGates({
 
 **Persist your signing key.** `server.mjs` calls `generateKeyPair()` at boot for demo purposes. Every restart therefore produces a new key, and receipts issued before the restart will no longer verify. Generate one keypair, store the private key in your secret manager, and load it at startup.
 
-**Behind a reverse proxy.** The receipt URL and request fingerprint are built from `req.headers.host` and `x-forwarded-proto`, so forward both headers from your proxy and enable `app.set('trust proxy', 1)`. Otherwise receipts will advertise an internal host.
+Native HTTP final-delivery receipts are available through the `onReceipt` callback after `finish`, not in the wire header or body. A pre-finish disconnect is logged as partial/failed. The already-known member diagnostics (query null) and both settlement-status aliases remain available before finish; no delivery-dependent consistency header is promised.
+
+**Behind a reverse proxy.** The request fingerprint is built from `req.headers.host` and `x-forwarded-proto`, so forward both headers from your proxy and enable `app.set('trust proxy', 1)`. Otherwise request identities may disagree.
 
 ## The red line
 

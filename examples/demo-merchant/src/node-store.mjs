@@ -5,7 +5,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { MIGRATION_SQL, PRESENTATION_MIGRATION_SQL } from './schema.mjs';
+import { MIGRATION_SQL, PRESENTATION_MIGRATION_SQL, REDEMPTION_HISTORY_MIGRATION_SQL } from './schema.mjs';
 
 /**
  * `node:sqlite` binds only anonymous `?` placeholders. A statement written for
@@ -48,6 +48,10 @@ export function sqliteAsD1(path) {
   try {
     const applied = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'presentation_history'").get();
     if (!applied) db.exec(PRESENTATION_MIGRATION_SQL);
+    const historyColumns = db.prepare('PRAGMA table_info(presentation_history)').all();
+    if (!historyColumns.some((column) => column.name === 'legacy_redemption_count')) {
+      db.exec(REDEMPTION_HISTORY_MIGRATION_SQL);
+    }
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

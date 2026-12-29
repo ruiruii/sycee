@@ -15,6 +15,7 @@
  *   - store the payment proof (only its hash)
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   buildVSR,
   canonicalJSON,
@@ -98,7 +99,7 @@ export function memoryStore() {
     },
     async recordSettlement(proofHash, settlement) {
       const rec = map.get(proofHash);
-      if (rec && rec.settlement !== 'settled' && ['settled', 'in_flight', 'absent'].includes(settlement)) rec.settlement = settlement;
+      if (rec && rec.settlement !== 'settled' && ['settled', 'in_flight', 'absent'].includes(settlement) && !(rec.settlement === 'in_flight' && settlement === 'absent')) rec.settlement = settlement;
     },
   };
 }
@@ -163,7 +164,8 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
       const firstSeen = (await client.get(`${key}:first`)) ?? nowISO();
       const observed = (await client.get(`${key}:settlement`)) ?? null;
       const settled = await client.get(`${key}:settled`);
-      const settlement = settled === '1' ? 'settled' : observed;
+      const pending = await client.get(`${key}:in-flight`);
+      const settlement = settled === '1' ? 'settled' : pending === '1' && observed !== 'settled' ? 'in_flight' : observed;
       return {
         count: Number(raw),
         resources,
@@ -176,9 +178,14 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
       if (!['settled', 'in_flight', 'absent'].includes(settlement)) return;
       // A separate monotonic settled marker makes a concurrent later
       // non-settled observation unable to erase a known settlement.
-      if (settlement === 'settled' || await client.get(`${key}:settlement`) === 'settled') {
+      const previous = await client.get(`${key}:settlement`);
+      if (settlement === 'settled' || previous === 'settled') {
         await setMaybeExpire(`${key}:settled`, '1');
         await setMaybeExpire(`${key}:settlement`, 'settled');
+      } else if (settlement === 'in_flight' || previous === 'in_flight') {
+        // A weaker absence arriving concurrently cannot erase a pending fact.
+        await setMaybeExpire(`${key}:in-flight`, '1');
+        await setMaybeExpire(`${key}:settlement`, 'in_flight');
       } else {
         await setMaybeExpire(`${key}:settlement`, settlement);
       }
@@ -276,6 +283,10 @@ function priorSettlementFor(prior) {
 }
 
 /**
+ * A configured verifyPayment hook is a trusted payment adapter: settlement on
+ * a refusal must be an explicit same-proof rail observation, not a reason
+ * label or an inference from ok:false. Without such an observation use unknown.
+ *
  * @param {{
  *   resourceId: string,
  *   protocol?: string,
@@ -286,9 +297,10 @@ function priorSettlementFor(prior) {
  *   keyId?: string,
  *   store?: ReturnType<typeof memoryStore>,
  *   onSpan?: (attrs: Record<string, unknown>) => void,
- *   onReceipt?: (envelope: object) => void, // includes late stream completions
+ *   onReceipt?: (envelope: object, arrival?: Readonly<{receiptId: string, proofHash: string, redemptionCount: number, attemptIdentity: string}>) => void,
+ *   nativeReceiptUrlFor?: (arrival: object) => string, // explicit same-origin lookup route; requires onReceipt
  *   attachReceipt?: boolean,
- *   verifyPayment?: (proofHeaderValue: string, req: any) => Promise<
+ *   verifyPayment?: (proofHeaderValue: string, req: any, arrival: Readonly<{proofHash: string, redemptionCount: number, firstPresentation: boolean}>) => Promise<
  *     {ok: true, tradeNo?: string, settlement?: 'settled'|'in_flight'|'absent'|boolean}
  *     | {ok: false, reason?: string, settlement?: 'not_submitted'|'pending'|'settled'|'unknown'}
  *   >,
@@ -516,6 +528,22 @@ export function createGates(config) {
       // This arrival's proof counter is useful on refusals as well as successes.
       // Do not re-read a later counter at response/persistence time.
       setAliasedHeader(res, 'redeem-count', String(count));
+      const nativeFinish = typeof res.writableFinished === 'boolean' && typeof res.once === 'function';
+      // The URL is an opaque capability for this arrival, not a proof hash
+      // or an assertion that delivery already happened. The application must
+      // explicitly provide the corresponding lookup route and receipt sink.
+      const nativeReceipt = nativeFinish && config.nativeReceiptUrlFor && config.onReceipt
+        ? Object.freeze({ receiptId: randomUUID(), proofHash, redemptionCount: count, attemptIdentity: attemptId })
+        : undefined;
+      let nativeReceiptPath;
+      if (nativeReceipt) {
+        const path = config.nativeReceiptUrlFor(nativeReceipt);
+        if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\x00-\x20\\#]/.test(path)) {
+          throw new TypeError('nativeReceiptUrlFor must return a same-origin absolute-path URL');
+        }
+        nativeReceiptPath = path;
+      }
+
 
       // The payment verifier, dedicated hook, then wire observation determine
       // settlement. In the absence of a signal it remains in_flight.
@@ -524,7 +552,11 @@ export function createGates(config) {
       if (config.verifyPayment) {
         let verdict;
         try {
-          verdict = await config.verifyPayment(proof, req);
+          // This is the immutable result of the atomic increment for this
+          // arrival, not a count re-read after another request can increment it.
+          verdict = await config.verifyPayment(proof, req, Object.freeze({
+            proofHash, redemptionCount: count, firstPresentation: count === 1,
+          }));
         } catch (err) {
           // A throwing verifier is a refusal with a cause the server cannot
           // state; it still gets recorded rather than escaping as a 500.
@@ -537,6 +569,16 @@ export function createGates(config) {
           // With no observation, leave the proof's previous settlement intact.
           let settlement = ['not_submitted', 'pending', 'settled'].includes(verdict.settlement)
             ? verdict.settlement : 'unknown';
+          // A trusted verifier may report a positive rail observation even
+          // while refusing delivery. Preserve that fact under this proof.
+          // A newer explicit pending rail observation can supersede absence:
+          // the proof may have been submitted since the first arrival. The
+          // atomic store prevents pending from replacing a settled observation.
+          if (settlement === 'settled') {
+            await store.recordSettlement?.(proofHash, 'settled');
+          } else if (settlement === 'pending') {
+            await store.recordSettlement?.(proofHash, 'in_flight');
+          }
           // A replay claim must agree with the actual prior proof observation;
           // the hook's label alone does not establish an earlier settlement.
           if (['replay_already_settled', 'replay_in_flight', 'could_not_compare', 'duplicate_payment'].includes(reason)) {
@@ -646,17 +688,35 @@ export function createGates(config) {
       // narrower digest here would give the two records two keys that a verifier
       // cannot line up, which is the one thing the pair exists to let happen.
 
-      // For returned-body handlers the receipt can be attached before
-      // writing. For ordinary Node/Express handlers intercept end(), while
-      // leaving write()/writeHead()/flushHeaders() behavior intact. Once
-      // headers have been committed, retain evidence locally but never try
-      // adding a late header. HTTP status describes merchant-side completion,
-      // not proof that the remote client received or used those bytes.
+      // Real Node/Express responses finish asynchronously. end() only queues
+      // bytes: wait for finish before signing local delivery evidence. A close
+      // or error before finish is partial/failed. Synchronous response adapters
+      // may still attach a receipt when their end() commits the response.
+      // Neither kind of evidence proves remote receipt or buyer consumption.
       setAliasedHeader(res, 'proof-hash', proofHash);
+      if (nativeFinish) {
+        // These facts are already known before the handler writes headers.
+        // Keep diagnosis and settlement compatibility without asserting that
+        // delivery finished or that the delivery/settlement pair is coherent.
+        attachMembers(req, res);
+        setAliasedHeader(res, 'settlement-status', settlementStatus);
+      }
+      if (nativeReceiptPath) {
+        setAliasedHeader(res, 'receipt-url', nativeReceiptPath);
+        setAliasedHeader(res, 'receipt-state', 'pending');
+      }
       const originalEnd = res.end;
       let envelope = null;
       let observedStatus = null;
       let ending = false;
+      let resolveCompletion, rejectCompletion;
+      const completion = nativeFinish ? new Promise((resolve, reject) => {
+        resolveCompletion = resolve;
+        rejectCompletion = reject;
+      }) : null;
+      // A late stream can finish after guard returns null. Prevent an unhandled
+      // rejection if an evidence callback throws after the caller has returned.
+      completion?.catch(() => {});
       const statusFor = (status) =>
         Number(status) >= 200 && Number(status) < 300 ? 'delivered' : 'failed';
 
@@ -690,7 +750,7 @@ export function createGates(config) {
         envelope = candidate.envelope;
         // For asynchronously completed streams the guard already returned null.
         // The callback makes the signed evidence retrievable even without wire headers.
-        config.onReceipt?.(envelope);
+        config.onReceipt?.(envelope, nativeReceipt);
         config.onSpan?.(toSpanAttributes(candidate.vsr));
         return envelope;
       }
@@ -709,8 +769,13 @@ export function createGates(config) {
       function finalize(deliveryStatus) {
         if (envelope) return envelope;
         const candidate = prepare(deliveryStatus);
-        publishHeaders(candidate);
+        if (!nativeFinish) publishHeaders(candidate);
         return commit(candidate);
+      }
+
+      function completeNative(deliveryStatus) {
+        try { resolveCompletion(finalize(deliveryStatus)); }
+        catch (err) { rejectCompletion(err); }
       }
 
       function sendEnd(context, args, candidate) {
@@ -719,6 +784,7 @@ export function createGates(config) {
         // headers before an outer framework emits its error response.
         ending = true;
         try {
+          if (nativeFinish) return originalEnd.apply(context, args);
           publishHeaders(candidate);
           const result = originalEnd.apply(context, args);
           commit(candidate);
@@ -732,7 +798,10 @@ export function createGates(config) {
             }
             res.removeHeader('x-sycee-members');
           }
-          if (!envelope) finalize(res.headersSent ? 'partial' : 'failed');
+          if (!envelope) {
+            if (nativeFinish) completeNative(res.headersSent ? 'partial' : 'failed');
+            else finalize(res.headersSent ? 'partial' : 'failed');
+          }
           throw err;
         } finally {
           ending = false;
@@ -755,14 +824,26 @@ export function createGates(config) {
         // attempt any new headers.
         if (!envelope && !res.writableEnded && !res.destroyed) {
           observedStatus = observedStatus ?? res.statusCode ?? 200;
-          return sendEnd(this, args, prepare(statusFor(observedStatus)));
+          return sendEnd(this, args, nativeFinish ? null : prepare(statusFor(observedStatus)));
         }
         return originalEnd.apply(this, args);
       };
 
-      // A streamed response may terminate without end() (client disconnect).
-      // Keep it partial/failed rather than signing delivered on handler return.
-      if (typeof res.once === 'function') {
+      if (nativeFinish) {
+        res.once('finish', () => completeNative(statusFor(observedStatus ?? res.statusCode ?? 200)));
+        res.once('close', () => completeNative(res.writableFinished
+          ? statusFor(observedStatus ?? res.statusCode ?? 200)
+          : res.headersSent ? 'partial' : 'failed'));
+        res.once('error', () => completeNative(res.writableFinished
+          ? statusFor(observedStatus ?? res.statusCode ?? 200)
+          : res.headersSent ? 'partial' : 'failed'));
+        // If the transport closed while payment verification was in flight,
+        // the close event is already past. No output should be signed delivered.
+        if (res.destroyed && !res.writableFinished) {
+          completeNative(res.headersSent ? 'partial' : 'failed');
+          return completion;
+        }
+      } else if (typeof res.once === 'function') {
         res.once('close', () => {
           if (!envelope && !ending) finalize(res.headersSent ? 'partial' : 'failed');
         });
@@ -771,17 +852,17 @@ export function createGates(config) {
       try {
         const result = await handler(req, res);
         if (envelope) return envelope;
-        if (res.writableEnded) return finalize(statusFor(observedStatus ?? res.statusCode ?? 200));
+        if (res.writableEnded) return nativeFinish ? completion : finalize(statusFor(observedStatus ?? res.statusCode ?? 200));
         if (result && typeof result === 'object' && 'body' in result && !res.headersSent && !res.destroyed) {
           res.statusCode = result.status ?? 200;
           res.setHeader('content-type', 'application/json');
-          const candidate = prepare(statusFor(res.statusCode));
-          const payload = attachReceipt
+          const candidate = nativeFinish ? null : prepare(statusFor(res.statusCode));
+          const payload = attachReceipt && !nativeFinish
             ? { ...(typeof result.body === 'object' ? result.body : { data: result.body }), _gates: candidate.envelope }
             : result.body;
           const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload);
           sendEnd(res, [serialized], candidate);
-          return envelope;
+          return nativeFinish ? completion : envelope;
         }
         // The handler may still be streaming asynchronously. Do not invent an
         // already-completed response. end()/close above can record it later.
@@ -789,7 +870,10 @@ export function createGates(config) {
       } catch (err) {
         // Preserve framework error propagation. A handler failure is not a
         // completed delivery and may still be handled by the outer framework.
-        if (!envelope) finalize(res.headersSent ? 'partial' : 'failed');
+        if (!envelope) {
+          if (nativeFinish) completeNative(res.headersSent ? 'partial' : 'failed');
+          else finalize(res.headersSent ? 'partial' : 'failed');
+        }
         throw err;
       }
 

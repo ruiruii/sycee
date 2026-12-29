@@ -188,6 +188,15 @@ export function createSpend(config) {
       }
     }
 
+    // Pending native receipt transport is opt-in. Do not follow this URL on
+    // behalf of the caller: it is untrusted response data, not authorization.
+    const deferredDelivery = res.headers.get('x-sycee-receipt-state') === 'pending';
+    const advertisedUrl = deferredDelivery
+      ? res.headers.get('x-sycee-receipt-url') : null;
+    const deferredUrl = typeof advertisedUrl === 'string' && advertisedUrl.startsWith('/') && !advertisedUrl.startsWith('//') && !/[\x00-\x20\\#]/.test(advertisedUrl) ? advertisedUrl : null;
+    const announcedCount = res.headers.get('x-sycee-redeem-count');
+    const redeemCount = typeof announcedCount === 'string' && /^[1-9][0-9]*$/.test(announcedCount)
+      && Number.isSafeInteger(Number(announcedCount)) ? Number(announcedCount) : null;
     // A refusal is the seller's answer to a payment that was already sent. It
     // comes back as a signed receipt in the 402 body, and until now this SDK
     // dropped it — so the buyer's own ledger was missing exactly the case where
@@ -214,10 +223,12 @@ export function createSpend(config) {
       decision: res.ok ? 'accepted' : refusal ? 'refused' : 'unknown',
       proofHash,
       deliveredAt: nowISO(),
-      deliveryStatus: res.ok ? 'delivered' : 'failed',
+      deliveryStatus: res.ok ? (deferredDelivery ? 'partial' : 'delivered') : 'failed',
+      ...(deferredDelivery && res.ok ? { buyerDeliveryObservation: 'headers_only' } : {}),
       status: res.status,
       refusal,
       merchantReceipt,
+      ...(typeof deferredUrl === 'string' && deferredUrl.trim() ? { merchantReceiptUrl: deferredUrl } : {}),
       consumed: 'unknown',
       consumedBy: [],
       consumedAt: null,
@@ -225,7 +236,7 @@ export function createSpend(config) {
     ledger.push(entry);
     onEntry?.(entry);
 
-    Object.defineProperty(res, 'gates', { value: makeHandle(entry), enumerable: false });
+    Object.defineProperty(res, 'gates', { value: makeHandle(entry, Object.freeze({ proofHash, attemptIdentity: identity.id, redeemCount, deferredUrl: entry.merchantReceiptUrl, deferredDelivery: deferredDelivery && res.ok })), enumerable: false });
     return res;
   }
 
@@ -240,9 +251,43 @@ export function createSpend(config) {
     return (url, init) => fetchWithEntry(url, init, (entry) => entries.push(entry));
   }
 
-  function makeHandle(entry) {
+  function makeHandle(entry, binding = null) {
     return {
       proofHash: entry.proofHash,
+      ...(binding?.deferredUrl ? { merchantReceiptUrl: binding.deferredUrl } : {}),
+      // Deferred HTTP headers are not full-body observation. This is an
+      // explicit buyer-reported observation, not an independent transport check.
+      ...(binding?.deferredDelivery ? {
+        attestDelivery(status) {
+          if (!['delivered', 'partial', 'failed', 'timeout'].includes(status)) throw new TypeError('invalid buyer delivery observation');
+          entry.deliveryStatus = status;
+          entry.buyerDeliveryObservation = 'caller_attested';
+          entry.deliveredAt = nowISO();
+          return receipt(entry);
+        },
+      } : {}),
+      /**
+       * Attach a separately obtained post-finish merchant receipt. The caller
+       * must read the body and authorize any lookup itself, and supply a key
+       * pinned independently of the receipt. No URL is fetched by this SDK.
+       * Successful attachment does not infer downstream use.
+       */
+      attachMerchantReceipt(envelope, { merchantKey } = {}) {
+        if (!binding?.deferredUrl) throw new Error('no deferred merchant receipt was announced');
+        if (!binding.attemptIdentity || binding.redeemCount === null) throw new Error('deferred receipt binding unavailable');
+        if (typeof merchantKey !== 'string' || !merchantKey.trim()) throw new Error('pinned merchantKey required');
+        const snapshot = JSON.parse(canonicalJSON(envelope));
+        const verdict = verifyVSR(snapshot, { signingPublicKey: merchantKey });
+        if (!verdict.valid || verdict.signatureTrust !== SIGNATURE_TRUST.VERIFIED) throw new Error('merchant receipt signature or schema invalid');
+        const vsr = snapshot.vsr;
+        if (vsr.signer?.role !== 'merchant') throw new Error('merchant receipt role mismatch');
+        if (vsr.payment?.proof_hash !== binding.proofHash) throw new Error('merchant receipt proof mismatch');
+        if (vsr.request_fingerprint !== binding.attemptIdentity) throw new Error('merchant receipt attempt mismatch');
+        if (vsr.payment?.redeem_count !== binding.redeemCount) throw new Error('merchant receipt redemption mismatch');
+        if (entry.merchantReceipt && canonicalJSON(entry.merchantReceipt) !== canonicalJSON(snapshot)) throw new Error('conflicting merchant receipt');
+        entry.merchantReceipt = snapshot;
+        return receipt(entry);
+      },
       /**
        * Record that this paid result was referenced downstream.
        * @param {string|string[]} by task_id / message_id / conversation_id
@@ -295,7 +340,10 @@ export function createSpend(config) {
       keyId: config.keyId,
       role: 'agent',
       completeness: entry.merchantReceipt ? 'bilateral' : 'unilateral_agent',
-      extra: resourceIdSynthetic ? { _vendor: { resource_id_synthetic: true } } : undefined,
+      extra: resourceIdSynthetic || entry.buyerDeliveryObservation ? { _vendor: {
+        ...(resourceIdSynthetic ? {resource_id_synthetic:true} : {}),
+        ...(entry.buyerDeliveryObservation ? {buyer_delivery_observation:entry.buyerDeliveryObservation} : {}),
+      } } : undefined,
     });
     const envelope = signVSR(vsr, config.privateKey);
     config.onSpan?.(toSpanAttributes(vsr));
@@ -419,6 +467,14 @@ export function linkReceipts(merchantEnvelope, agentEnvelope, opts = {}) {
     );
   }
 
+  const merchantDelivery = merchantEnvelope?.vsr?.delivery?.status;
+  const agentDelivery = agentEnvelope?.vsr?.delivery?.status;
+  if (merchantDelivery && agentDelivery && merchantDelivery !== agentDelivery) {
+    warnings.push(`delivery observations differ: merchant=${merchantDelivery}, buyer=${agentDelivery}; bilateral evidence presence does not establish delivery truth`);
+  }
+  if (agentEnvelope?.vsr?._vendor?.buyer_delivery_observation === 'headers_only') {
+    warnings.push('buyer delivery observation is headers-only: full body completion is unconfirmed; partial is conservative, not an assertion of payload bytes');
+  }
   const complete = problems.length === 0;
 
   // The pair-level answer to the same question verifyVSR answers per envelope.

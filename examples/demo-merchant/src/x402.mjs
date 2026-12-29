@@ -118,7 +118,7 @@ export function decodeJsonHeader(value) {
 export function createVerifyPayment(deps) {
   const { config, store, fetchImpl, requirements } = deps;
 
-  return async function verifyPayment(proofHeader, req) {
+  return async function verifyPayment(proofHeader, req, arrival) {
     if (typeof proofHeader !== 'string' || proofHeader.length > 16_384) {
       return refuse(req, 'malformed_payload', config.network);
     }
@@ -134,10 +134,16 @@ export function createVerifyPayment(deps) {
     if (!shape.ok) return refuse(req, shape.reason, config.network);
 
     const proofHash = sha256(proofHeader);
-    const prior = await store.get(proofHash);
-    const count = prior?.count ?? 1;
-
-    if (count > 1) {
+    // Only the middleware's immutable atomic count can authorize first
+    // settlement. Re-reading a shared count here makes concurrent first and
+    // second arrivals both appear to be repeats, or misattributes ownership.
+    if (!arrival || arrival.proofHash !== proofHash ||
+        !Number.isSafeInteger(arrival.redemptionCount) || arrival.redemptionCount < 1 ||
+        arrival.firstPresentation !== (arrival.redemptionCount === 1)) {
+      return refuse(req, 'internal_error', config.network, 'unknown');
+    }
+    if (!arrival.firstPresentation) {
+      const prior = await store.get(proofHash);
       await postFacilitator(fetchImpl, config, '/verify', payload, requirements, 10_000);
       // The read-only verify may be unavailable; it cannot establish
       // whether the earlier attempt settled. Classify from the stored

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
+import { createServer } from 'node:http';
+import { createGates, memoryStore } from '@sycee/middleware';
 import assert from 'node:assert/strict';
-import { createSpend } from '../src/index.mjs';
-import { generateKeyPair } from '@sycee/core';
+import { createSpend, linkReceipts } from '../src/index.mjs';
+import { generateKeyPair, buildVSR, signVSR, sha256, attemptIdentity } from '@sycee/core';
 
 const AGENT_KEYS = generateKeyPair();
 
@@ -239,4 +241,125 @@ test('scope preserves unknown by default when marking completeness is not guaran
     await fetchPaid(paidUrl('unmarked'));
   });
   assert.equal(entryFor(spend, 'unmarked').consumed, 'unknown');
+});
+
+
+const DEFERRED_MERCHANT = generateKeyPair();
+const WRONG_KEY = generateKeyPair();
+const DEFERRED_TERMS = {scheme:'exact',network:'eip155:8453',payTo:'0x00000000000000000000000000000000000000aa',asset:'USDC',amount:'0.001000'};
+const DEFERRED_URL = 'https://example.test/paid?a=1';
+const EXPECTED_ID = attemptIdentity({method:'GET',origin:'https://example.test',path:'/paid',query:'a=1',...DEFERRED_TERMS});
+const deferredHeader = {'x-sycee-receipt-state':'pending','x-sycee-receipt-url':'/receipt/id','x-sycee-redeem-count':'2'};
+function deferredEnvelope(overrides = {}, signer = DEFERRED_MERCHANT) {
+  return signVSR(buildVSR({ protocol:'x402',resourceId:'test.resource',proofHash:sha256('proof-abc'),redeemCount:2,
+    settlementStatus:'settled',deliveryStatus:'delivered',requestFingerprint:EXPECTED_ID,publicKey:signer.publicKey,role:'merchant',...overrides }),signer.privateKey);
+}
+async function deferredHandle(headers = deferredHeader, accepts = [DEFERRED_TERMS]) {
+  const {spend,calls} = makeSpend([response({status:402,body:{accepts}}),response({headers})]);
+  const res = await spend.fetch(DEFERRED_URL);
+  return {handle:res.gates,spend,calls};
+}
+
+test('deferred URL is opt-in and never automatically fetched; pinned matching receipt attaches without inferring use', async () => {
+  const {handle,spend,calls} = await deferredHandle();
+  assert.equal(handle.merchantReceiptUrl,deferredHeader['x-sycee-receipt-url']);
+  assert.equal(calls.length,2,'only original challenge and paid retry');
+  assert.equal(spend.receipts()[0].vsr.result.consumed,'unknown');
+  assert.equal(spend.receipts()[0].vsr.delivery.status,'partial');
+  assert.equal(spend.receipts()[0].vsr._vendor.buyer_delivery_observation,'headers_only');
+  const buyer = handle.attachMerchantReceipt(deferredEnvelope(),{merchantKey:DEFERRED_MERCHANT.publicKey});
+  assert.equal(buyer.vsr.resource_id,'test.resource');
+  assert.equal(buyer.vsr.payment.redeem_count,2);
+  assert.equal(buyer.vsr.request_fingerprint,EXPECTED_ID);
+  assert.equal(buyer.vsr.result.consumed,'unknown');
+  assert.equal(buyer.vsr.delivery.status,'partial');
+  const pair=linkReceipts(deferredEnvelope(),buyer,{merchantKey:DEFERRED_MERCHANT.publicKey,agentKey:AGENT_KEYS.publicKey});
+  assert.equal(pair.complete,true);
+  assert.ok(pair.warnings.some(w=>w.includes('delivery observations differ')));
+  assert.ok(pair.warnings.some(w=>w.includes('headers-only')));
+  const attested=handle.attestDelivery('delivered');
+  assert.equal(attested.vsr.delivery.status,'delivered');
+  assert.equal(attested.vsr._vendor.buyer_delivery_observation,'caller_attested');
+  assert.equal(attested.vsr.result.consumed,'unknown');
+  assert.throws(()=>handle.attestDelivery('unknown'),/invalid buyer delivery/);
+  assert.equal(calls.length,2);
+});
+
+test('deferred attach rejects wrong key, wrong role, proof, attempt or replay count and preserves unknown', async () => {
+  const {handle,spend} = await deferredHandle();
+  const pinned = {merchantKey:DEFERRED_MERCHANT.publicKey};
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope()),/pinned/);
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope(),{merchantKey:WRONG_KEY.publicKey}),/signature/);
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope({role:'agent'}),pinned),/role mismatch/);
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope({proofHash:sha256('another-proof')}),pinned),/proof mismatch/);
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope({requestFingerprint:sha256('wrong-attempt')}),pinned),/attempt mismatch/);
+  assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope({redeemCount:1}),pinned),/redemption mismatch/);
+  assert.equal(handle.entry.merchantReceipt,null);
+  assert.equal(spend.receipts()[0].vsr.result.consumed,'unknown');
+});
+
+test('deferred attach fails closed for missing identity/count and ignores unannounced URLs', async () => {
+  const pinned = {merchantKey:DEFERRED_MERCHANT.publicKey};
+  for (const input of [{...deferredHeader,'x-sycee-redeem-count':'1.5'},{...deferredHeader,'x-sycee-redeem-count':'0'},{...deferredHeader,'x-sycee-redeem-count':'9007199254740992'}]) {
+    const {handle} = await deferredHandle(input);
+    assert.throws(()=>handle.attachMerchantReceipt(deferredEnvelope(),pinned),/binding unavailable/);
+  }
+  const {handle:missingId} = await deferredHandle(deferredHeader,[]);
+  assert.throws(()=>missingId.attachMerchantReceipt(deferredEnvelope(),pinned),/binding unavailable/);
+  const {handle:unannounced} = await deferredHandle({...deferredHeader,'x-sycee-receipt-state':'complete'});
+  assert.equal(Object.hasOwn(unannounced,'merchantReceiptUrl'),false);
+  assert.throws(()=>unannounced.attachMerchantReceipt(deferredEnvelope(),pinned),/not.*announc|no deferred/);
+});
+
+test('deferred transport rejects cross-origin or ambiguous lookup paths without fetching them', async () => {
+  for(const path of ['https://other.test/receipt/id','//other.test/id','/\\other.test/id','/\t/other.test/id','#fragment']){
+    const {handle,calls}=await deferredHandle({...deferredHeader,'x-sycee-receipt-url':path});
+    assert.equal(handle.merchantReceiptUrl,undefined);
+    assert.equal(calls.length,2);
+  }
+});
+
+test('real deferred SDK abort after first chunk never attests complete delivery', async () => {
+  let completed;
+  const merchantDone=new Promise(resolve=>{completed=resolve});
+  const receipts=new Map();
+  const gates=createGates({
+    resourceId:'abort', protocol:'x402', price:{value:'0.001000',currency:'USDC'},
+    network:'eip155:8453',scheme:'exact',payTo:'0x00000000000000000000000000000000000000aa',
+    publicKey:DEFERRED_MERCHANT.publicKey,privateKey:DEFERRED_MERCHANT.privateKey,store:memoryStore(),
+    verifyPayment:async()=>({ok:true,settlement:'settled'}),
+    nativeReceiptUrlFor:({receiptId})=>`/receipt/${receiptId}`,
+    onReceipt:(envelope,arrival)=>{receipts.set(arrival.receiptId,envelope);completed(envelope)},
+  });
+  const server=createServer(async(req,res)=>{
+    if(req.url.startsWith('/receipt/')){
+      const envelope=receipts.get(req.url.slice('/receipt/'.length));res.statusCode=envelope?200:404;
+      res.end(JSON.stringify(envelope??{}));return;
+    }
+    await gates.guard(async(_req,response)=>response.end(Buffer.alloc(8*1024*1024)))(req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const base=`http://127.0.0.1:${server.address().port}`;
+    const controller=new AbortController();
+    const spend=createSpend({publicKey:AGENT_KEYS.publicKey,privateKey:AGENT_KEYS.privateKey,pay:async()=> 'proof-abort'});
+    const response=await spend.fetch(base+'/paid',{signal:controller.signal});
+    assert.equal(response.status,200);
+    assert.equal(response.gates.receipt().vsr.delivery.status,'partial');
+    const reader=response.body.getReader();
+    const first=await reader.read();
+    assert.ok(first.value.byteLength>0 && first.value.byteLength<8*1024*1024);
+    controller.abort();
+    await assert.rejects(reader.read());
+    const merchant=await merchantDone;
+    assert.equal(merchant.vsr.delivery.status,'partial');
+    const lookup=await fetch(base+response.gates.merchantReceiptUrl);
+    const attached=response.gates.attachMerchantReceipt(await lookup.json(),{merchantKey:DEFERRED_MERCHANT.publicKey});
+    assert.equal(attached.vsr.delivery.status,'partial');
+    assert.equal(attached.vsr.result.consumed,'unknown');
+    const buyer=response.gates.attestDelivery('partial');
+    assert.equal(buyer.vsr._vendor.buyer_delivery_observation,'caller_attested');
+    assert.equal(buyer.vsr.result.consumed,'unknown');
+    assert.equal(linkReceipts(merchant,buyer,{merchantKey:DEFERRED_MERCHANT.publicKey,agentKey:AGENT_KEYS.publicKey}).complete,true);
+  } finally {await new Promise(resolve=>server.close(resolve))}
 });

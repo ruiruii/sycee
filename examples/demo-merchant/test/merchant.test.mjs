@@ -836,3 +836,18 @@ test('overlapping same proof uses distinct arrival ordinals and redemption count
   assert.equal(rows[0].attempt_identity, rows[1].attempt_identity);
   assert.equal(calls.filter(call => call.url.endsWith('/settle')).length, 1);
 });
+
+test('simultaneous identical paid arrivals have one immutable first owner and exactly one settle', async () => {
+  const {merchant,calls}=await boot();
+  const paid=paymentHeader();
+  const responses=await Promise.all([
+    get(merchant,'/v1/base/tip',{'payment-signature':paid.header}),
+    get(merchant,'/v1/base/tip',{'payment-signature':paid.header}),
+  ]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,402]);
+  assert.equal(calls.filter(c=>c.url.endsWith('/settle')).length,1);
+  assert.equal(responses.find(r=>r.status===200).headers.get('x-sycee-redeem-count'),'1');
+  assert.equal(responses.find(r=>r.status===402).headers.get('x-sycee-redeem-count'),'2');
+  const rows=(await merchant.store.dump()).attempts.sort((a,b)=>a.redeem_count-b.redeem_count);
+  assert.deepEqual(rows.map(r=>[r.redeem_count,r.decision]),[[1,'accepted'],[2,'refused']]);
+});

@@ -15,17 +15,30 @@
 import { generateKeyPair } from '@sycee/core';
 import { createSpend, linkReceipts } from '@sycee/agent-sdk';
 
-const BASE = process.env.SERVER || 'http://localhost:4000';
+const BASE = process.env.SERVER || 'http://127.0.0.1:4000';
 
-const merchantPublicKey = await fetch(`${BASE}/paid`)
-  .then(() => null)
+// Demo obtains its ephemeral merchant key from the loopback server. A real
+// buyer must independently pin the expected merchant key via a trusted source.
+const merchantPublicKey = await fetch(`${BASE}/public-key`)
+  .then(r => r.json()).then(r => r.publicKey)
   .catch(() => {
     process.stderr.write('server not running? start: node examples/minimal-server.mjs\n');
     process.exit(1);
   });
 
-// Merchant public key is not exposed by this toy server; in production the agent
-// obtains it via well-known endpoint or registry.
+async function getFinalReceipt(response) {
+  // Read the response body before asking for the final evidence. Never
+  // automatically fetch an arbitrary URL advertised by an untrusted seller.
+  await response.arrayBuffer();
+  response.gates.attestDelivery('delivered'); // caller observed the complete body, not just HTTP 200
+  const path = response.gates.merchantReceiptUrl;
+  if (!path || !path.startsWith('/receipt/')) throw new Error('no supported deferred receipt path');
+  const lookup = await fetch(new URL(path, BASE), {redirect:'error'});
+  if (!lookup.ok) throw new Error('final receipt unavailable (not proof of non-delivery)');
+  const envelope = await lookup.json();
+  response.gates.attachMerchantReceipt(envelope, {merchantKey:merchantPublicKey});
+  return envelope;
+}
 
 const agentKeys = generateKeyPair();
 const spend = createSpend({
@@ -42,12 +55,14 @@ const spend = createSpend({
 const r1 = await spend.fetch(`${BASE}/paid`);
 process.stdout.write(`[call 1] status=${r1.status} redeem_count=${r1.headers.get('x-sycee-redeem-count')}\n`);
 
-r1.gates.consumedBy('task_demo_1'); // agent attests consumption
+const merchant1=await getFinalReceipt(r1);
+const agent1=r1.gates.consumedBy('task_demo_1'); // agent attests consumption
 
 // --- Second call with same proof: should show redeem_count = 2 ---
 const r2 = await spend.fetch(`${BASE}/paid`);
 process.stdout.write(`[call 2] status=${r2.status} redeem_count=${r2.headers.get('x-sycee-redeem-count')}\n`);
-r2.gates.consumedBy('task_demo_2');
+const merchant2=await getFinalReceipt(r2);
+const agent2=r2.gates.consumedBy('task_demo_2');
 
 // --- Final receipts ---
 const receipts = spend.receipts();
@@ -61,9 +76,8 @@ for (const env of receipts) {
   );
 }
 
-// --- Cross-check the two signed perspectives ---
-const merchantEnv = Buffer.from(r2.headers.get('x-sycee-receipt'), 'base64url').toString('utf8');
-const agentEnv = receipts[receipts.length - 1];
-const link = linkReceipts(JSON.parse(merchantEnv), agentEnv);
-process.stdout.write(`\nBilateral check: ${link.complete ? 'OK' : 'FAILED'} (${link.completeness})\n`);
-if (!link.complete) link.problems.forEach((p) => process.stdout.write(`  ${p}\n`));
+for(const [merchant,agent] of [[merchant1,agent1],[merchant2,agent2]]) {
+  const linked=linkReceipts(merchant,agent,{merchantKey:merchantPublicKey,agentKey:agentKeys.publicKey});
+  if(!linked.complete) throw new Error('bilateral pairing failed');
+  process.stdout.write(`deferred signed receipt: ${linked.completeness}\n`);
+}

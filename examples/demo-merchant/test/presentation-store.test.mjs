@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MIGRATION_SQL, PRESENTATION_MIGRATION_SQL } from '../src/schema.mjs';
+import { MIGRATION_SQL, PRESENTATION_MIGRATION_SQL, REDEMPTION_HISTORY_MIGRATION_SQL } from '../src/schema.mjs';
 import { d1Store, memoryStore } from '../src/store.mjs';
 // Node 18/20 remain supported. Only the SQLite-specific cases are skipped
 // if the built-in is absent; unexpected adapter import errors still fail.
@@ -43,6 +43,9 @@ async function exerciseStore(store) {
   assert.equal((await store.get(PROOF)).settlement, null, 'unknown is not a negative settlement observation');
   await store.recordSettlement(PROOF, 'absent');
   assert.equal((await store.get(PROOF)).settlement, 'absent');
+  await store.recordSettlement(PROOF, 'in_flight');
+  await store.recordSettlement(PROOF, 'absent');
+  assert.equal((await store.get(PROOF)).settlement, 'in_flight', 'a late no-submission observation cannot erase pending settlement');
   await Promise.all([
     store.recordSettlement(PROOF, 'settled'),
     store.recordSettlement(PROOF, 'absent'),
@@ -55,6 +58,7 @@ async function exerciseStore(store) {
 test('0002 migration matches the D1 file and does not rewrite 0001', () => {
   assert.equal(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8'), MIGRATION_SQL);
   assert.equal(readFileSync(new URL('../migrations/0002_presentation_counters.sql', import.meta.url), 'utf8'), PRESENTATION_MIGRATION_SQL);
+  assert.equal(readFileSync(new URL('../migrations/0003_legacy_redemption_history.sql', import.meta.url), 'utf8'), REDEMPTION_HISTORY_MIGRATION_SQL);
 });
 
 test('demo memory store allocates separately by identity and preserves settled proofs', async () => {
@@ -180,4 +184,60 @@ test('failed migration rolls back schema and data; offline backup restores origi
     copyFileSync(backup,seed);
     db=new DatabaseSync(seed); assert.equal(snapshot(db),original);
   } finally {db?.close(); migrated?.close(); rmSync(dir,{recursive:true,force:true});}
+});
+
+
+for (const prior0002 of [false, true]) {
+  test('redemptions-only legacy history blocks payment before hook, preserves data and survives restart (prior 0002=' + prior0002 + ')', {skip: sqliteSkip}, async () => {
+    const {createMerchant} = await import('../src/merchant.mjs');
+    const {generateKeyPair} = await import('@sycee/core');
+    const dir = mkdtempSync(join(tmpdir(), 'sycee-orphan-legacy-'));
+    const file = join(dir, 'legacy.sqlite');
+    let old, migrated;
+    try {
+      old = new DatabaseSync(file);
+      old.exec(MIGRATION_SQL);
+      old.prepare("INSERT INTO redemptions (proof_hash,count,resources,first_seen,settlement) VALUES (?,1,'resource','2026-12-27T00:00:00Z','settled')").run(PROOF);
+      if (prior0002) {
+        old.exec(PRESENTATION_MIGRATION_SQL);
+        assert.equal(old.prepare('SELECT legacy_attempt_count FROM presentation_history').get().legacy_attempt_count, 0);
+      }
+      old.close(); old = null;
+      migrated = sqliteAsD1(file);
+      let calls = 0;
+      const merchant = await createMerchant({DB:migrated, PAY_TO:'0x2222222222222222222222222222222222222222', NETWORK:'eip155:84532', SYCEE_SIGNING_KEY:generateKeyPair().privateKey, fetchImpl:async()=>{calls++; throw new Error('network forbidden')}});
+      const response = await merchant.fetch(new Request('http://merchant.test/v1/base/tip',{headers:{'payment-signature':'synthetic-proof'}}));
+      assert.equal(response.status,503);
+      assert.equal((await response.json()).error,'presentation_history_unavailable');
+      assert.equal(calls,0);
+      const rows = await d1Store(migrated).dump();
+      assert.equal(rows.attempts.length,0);
+      assert.equal(rows.redemptions.length,1);
+      assert.equal(rows.redemptions[0].proof_hash,PROOF);
+      assert.equal((await d1Store(migrated).get(PROOF)).settlement,'settled');
+      migrated.close(); migrated = sqliteAsD1(file);
+      await assert.rejects(() => d1Store(migrated).nextPresentation(ID_A), {code:'presentation_history_unavailable'});
+      assert.equal((await d1Store(migrated).get(PROOF)).settlement,'settled');
+    } finally {old?.close(); migrated?.close(); rmSync(dir,{recursive:true,force:true});}
+  });
+}
+
+test('0003 rollback leaves already-applied 0002 and legacy data unchanged', {skip: sqliteSkip}, () => {
+  const dir = mkdtempSync(join(tmpdir(),'sycee-legacy-redemption-rollback-'));
+  const file = join(dir,'legacy.sqlite');
+  let db;
+  try {
+    db = new DatabaseSync(file);
+    db.exec(MIGRATION_SQL);
+    db.exec(PRESENTATION_MIGRATION_SQL);
+    db.prepare("INSERT INTO redemptions (proof_hash,count,resources,first_seen,settlement) VALUES (?,1,'resource','2026-12-27T00:00:00Z','settled')").run(PROOF);
+    // Deliberately malformed historical schema forces 0003 to fail after ALTER.
+    db.exec('ALTER TABLE redemptions RENAME COLUMN count TO old_count');
+    const snapshot = (x) => JSON.stringify({schema:x.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all(), proof:x.prepare('SELECT * FROM redemptions').all(), history:x.prepare('SELECT * FROM presentation_history').all()});
+    const before = snapshot(db);
+    db.close(); db=null;
+    assert.throws(() => sqliteAsD1(file), /no such column/i);
+    db = new DatabaseSync(file);
+    assert.equal(snapshot(db),before);
+  } finally {db?.close(); rmSync(dir,{recursive:true,force:true});}
 });

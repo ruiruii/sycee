@@ -205,11 +205,24 @@ const gates = createGates({
 app.get('/search', gates.guard(async () => ({ status: 200, body: { ok: true } })));
 ```
 
-普通 Node/Express handler 已发送响应头时不能再添加收据头；异步流式完成可使用 `onReceipt(envelope)` 回调取得本地签名证据，不保证买方收到了该头。
+真实 Node/Express 响应（含返回描述对象）中 `end()` 只是排队发送；仅在 `finish` 后签署本地交付证据，提前 close/error 记为 partial/failed。该路径不再返回最终交付收据头或 `_gates` 响应字段，应使用 `onReceipt(envelope)` 获取本地证据并通过另行授权渠道提供。这是原生 HTTP 兼容性变化，同步响应适配器保持原行为。`finish` 也不能证明买方收到或使用结果。原生响应仍会提前提供已知的 `x-sycee-members`（query 为 null）以及两个 settlement-status 别名；这些不是最终交付证据，涉及交付的一致性应在最终证据上判断。
 
-持久化存储需要原子 `nextPresentation(attemptId)`。D1 迁移前必须停止旧版本写入，执行 0002；旧记录缺少身份或序号时拒绝分配，需明确批准历史归档/核对及新账本周期。这是本地兼容性修改，未部署。
+原生 HTTP 客户端可显式配置 `nativeReceiptUrlFor({receiptId})` 和
+`onReceipt(envelope, arrival)`，由应用实现受授权的最终收据查询及保存。
+头部只公告同源路径和 `x-sycee-receipt-state: pending`，不提前签署交付；每次到达独立随机 ID。
+本仓库 loopback minimal server/client 演示读取完整响应后查询最终签名收据，有限内存映射（最多1000条、5分钟有效期）仅为演示，
+生产需要持久存储与适当访问控制。找不到收据不等于未交付。买方主动安全查询后使用
+`response.gates.attachMerchantReceipt(envelope, {merchantKey: pinnedKey})`，
+校验可信商家签名、proof、独立计算的 attempt 和原始 redemption count，SDK 不自动访问任意 URL，也不推断使用结果。
+延迟收据路径上，买方初始保守记录 partial（仅收到头部，完整正文未确认，并非断言已收到正文）。SDK 不强制读取流。实际读完正文后，调用 `response.gates.attestDelivery('delivered')`；实际失败或中断则明确记录 partial/failed/timeout，这是买方自行报告的观察，不是独立证明。附加商家收据不会自动提升买方交付状态。L2 仅表示两份签名证据满足关联条件，不代表双方确认交付一致。
+默认未启用查询的原生客户端无法自动获取商家最终证据；旧版或未标记响应沿用状态码语义，不能当作完整正文已交付的证明。
 
-**Agent 侧。** `createSpend` 包住 `fetch`，拿到商家收据，并让运行时声明结果被怎么处理了。
+
+持久化存储需要原子 `nextPresentation(attemptId)`。D1 迁移前必须停止旧版本写入，执行 0002 和 0003（后者检查仅有兑换记录的旧状态）；旧记录缺少身份或序号时拒绝分配，需明确批准历史归档/核对及新账本周期。这是本地兼容性修改，未部署。
+
+`verifyPayment(proof, req, arrival)` 的可选第三参数为不可变到达快照（`proofHash`、`redemptionCount`、`firstPresentation`），避免重新读取变化中的计数。原两参数 hook 仍可调用。拒绝时 settlement 必须来自可信支付适配器对同一 proof 的明确观察（pending、settled，或首次到达时有权威依据的 not_submitted）；否则返回 unknown 或省略。ok:false 和拒绝原因本身均不代表未提交。较新的明确 pending 观察可取代此前 absent，但不可覆盖 settled。
+
+**Agent 侧。** `createSpend` 包住 `fetch`，在商家收据可用时获取它，并让运行时声明结果被怎么处理了。
 
 ```js
 const res = await spend.fetch('https://api.example/search?q=ai');

@@ -8,7 +8,7 @@ The slide file is [architecture.svg](./architecture.svg). A raster copy is [arch
 
 ## Pay
 
-The buyer runtime is [`@sycee/agent-sdk`](../packages/agent-sdk/src/index.mjs). `createSpend` calls an API. On a `402` it pays, retries, and keeps the merchant receipt from the `x-sycee-receipt` header.
+The buyer runtime is [`@sycee/agent-sdk`](../packages/agent-sdk/src/index.mjs). `createSpend` calls an API. On a `402` it pays, retries, and keeps a direct merchant receipt from the `x-sycee-receipt` header when present. Native HTTP final receipts require explicit deferred retrieval.
 
 The demo merchant speaks x402 v2. An unpaid `GET /v1/base/tip` returns `402` with `PAYMENT-REQUIRED`. A paid retry is handled by [`@sycee/middleware`](../packages/middleware/src/index.mjs). The facilitator’s `/verify` and `/settle` are what submit the payment. That code lives in [`examples/demo-merchant/src/x402.mjs`](../examples/demo-merchant/src/x402.mjs). The raw payment payload is sent to the facilitator and is not stored.
 
@@ -18,11 +18,11 @@ The local NEAR walkthrough does not call a live facilitator. [`examples/near-anc
 
 On a completed call the middleware builds a Verifiable Spend Receipt and signs it with Ed25519 (`signVSR`). The signer role is `merchant`. `result.consumed` is `unknown`, because the seller cannot see whether the buyer used the result. `payment.redeem_count` counts presentations of the same proof hash, including a later presentation that is refused.
 
-The signed envelope is returned as `x-sycee-receipt` (base64url of the canonical JSON). The demo merchant is wired in [`examples/demo-merchant/src/merchant.mjs`](../examples/demo-merchant/src/merchant.mjs).
+Synchronous response adapters return the signed envelope as `x-sycee-receipt` (base64url of canonical JSON). Native HTTP delivers final signed local evidence only after finish/close/error via a callback; opt-in lookup requires application-managed authorization and storage. No final delivery receipt is published before finish. The demo merchant is wired in [`examples/demo-merchant/src/merchant.mjs`](../examples/demo-merchant/src/merchant.mjs).
 
 ## Agent receipt
 
-`consumedBy` signs `consumed = yes`. `notConsumed` signs `consumed = no`. The signer role is `agent`. `linkReceipts` checks that the merchant receipt and the agent receipt describe the same `proof_hash` and resource.
+`consumedBy` signs `consumed = yes`. `notConsumed` signs `consumed = no`. The signer role is `agent`. Deferred native responses initially report a conservative headers-only partial observation; the caller can explicitly attest body completion or failure. `linkReceipts` checks that the merchant receipt and the agent receipt describe the same `proof_hash` and resource. L2 evidence presence does not establish delivery truth; differing delivery observations are warnings.
 
 The demo merchant accepts that agent receipt at `POST /v1/agent-receipt`, verifies it, and links it to the merchant receipt for the same proof hash. The open-source packages already record both `redeem_count` and `consumed`. The hosted copy of that tracking is the planned part below.
 

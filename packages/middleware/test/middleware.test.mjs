@@ -1,12 +1,12 @@
 import { test } from 'node:test';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
 import assert from 'node:assert/strict';
 import {
   createGates,
   memoryStore,
   settlementFromHeaders,
 } from '../src/index.mjs';
-import { generateKeyPair } from '@sycee/core';
+import { generateKeyPair, sha256 } from '@sycee/core';
 
 const KEYS = generateKeyPair();
 
@@ -213,7 +213,7 @@ test('the member header names all nine members and withholds the query', async (
   assert.equal(published.query, null, 'the query is withheld: it can carry a credential');
 });
 
-test('ordinary real Node direct end attaches a receipt before sending and records actual HTTP status', async () => {
+test('ordinary real Node direct end records local receipt only after finish and preserves HTTP status', async () => {
   const gates = makeGates();
   const envelopes = [];
   const server = createServer(async (req, res) => {
@@ -231,7 +231,8 @@ test('ordinary real Node direct end attaches a receipt before sending and record
       });
       assert.equal(res.status, status);
       assert.equal(await res.text(), 'body');
-      const receipt = JSON.parse(Buffer.from(res.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'));
+      assert.equal(res.headers.get('x-sycee-receipt'), null);
+      const receipt = envelopes.at(-1);
       assert.equal(receipt.vsr.delivery.status, delivery);
       assert.equal(receipt.vsr.result.consumed, 'unknown');
     }
@@ -274,7 +275,8 @@ test('an incomplete direct handler return is not evidence of delivered output', 
 
 test('serialization failure and invalid native end chunk never expose success evidence', async () => {
   for (const attachReceipt of [false, true]) {
-    const gates = makeGates({ attachReceipt });
+    const local = [];
+    const gates = makeGates({ attachReceipt, onReceipt: receipt => local.push(receipt) });
     const server = createServer(async (req, res) => {
       try {
         await gates.guard(async (_req, response) => {
@@ -294,8 +296,8 @@ test('serialization failure and invalid native end chunk never expose success ev
         });
         assert.equal(res.status, 500);
         assert.equal(await res.text(), 'error');
-        const receipt = JSON.parse(Buffer.from(res.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'));
-        assert.equal(receipt.vsr.delivery.status, 'failed');
+        assert.equal(res.headers.get('x-sycee-receipt'), null);
+        assert.equal(local.at(-1).vsr.delivery.status, 'failed');
       }
     } finally { await new Promise(resolve => server.close(resolve)); }
   }
@@ -324,4 +326,143 @@ test('asynchronous streaming completion exposes signed local receipt via onRecei
     assert.equal(envelope.vsr.delivery.status, 'delivered');
     assert.ok(envelope.signature);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+
+function assertNativeDiagnostics(headers, path, settlement) {
+  const members = JSON.parse(Buffer.from(headers.get('x-sycee-members'), 'base64url').toString('utf8'));
+  assert.deepEqual(Object.keys(members).sort(), ['method','origin','path','query','payTo','asset','network','amount','scheme'].sort());
+  assert.equal(members.query, null, 'query is deliberately not hashed or disclosed');
+  assert.equal(members.path, sha256(path));
+  assert.equal(members.method, sha256('GET'));
+  assert.equal(headers.get('x-sycee-settlement-status'), settlement);
+  assert.equal(headers.get('x-gates-settlement-status'), settlement);
+  for (const prefix of ['x-sycee-', 'x-gates-']) {
+    assert.equal(headers.get(prefix + 'receipt'), null);
+    assert.equal(headers.get(prefix + 'settlement-consistency'), null);
+    assert.equal(headers.get(prefix + 'delivery-status'), null);
+  }
+}
+
+test('native returned descriptor publishes known facts but no pre-finish receipt or delivery/settlement consistency', async () => {
+  const local = [];
+  const gates = makeGates({ attachReceipt: true, onReceipt: receipt => local.push(receipt),
+    verifyPayment: async () => ({ok:true, settlement:'absent'}),
+  });
+  const server = createServer(async (req, res) => {
+    const envelope = await gates.guard(handler)(req, res);
+    assert.equal(res.writableFinished, true);
+    assert.equal(envelope.vsr.delivery.status, 'delivered');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/returned?credential=private`, { headers: {'payment-signature': 'proof-returned'} });
+    assertNativeDiagnostics(res.headers, '/returned', 'absent');
+    assert.deepEqual(await res.json(), {ok:true});
+    assert.equal(local.length, 1);
+    assert.equal(local[0].vsr.delivery.status, 'delivered');
+    assert.equal(local[0].vsr.payment.settlement_status, 'absent');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('native 8 MiB end with client abort before finish yields one partial local receipt, never delivered', async () => {
+  let notify;
+  const completed = new Promise(resolve => { notify = resolve; });
+  const local = [], finalReceipts=new Map();
+  const gates = makeGates({
+    nativeReceiptUrlFor: ({receiptId})=>`/receipt/${receiptId}`,
+    verifyPayment: async () => ({ok:true,settlement:'settled'}),
+    onReceipt: (receipt,arrival) => { local.push(receipt); finalReceipts.set(arrival.receiptId,receipt); notify(receipt); },
+  });
+  let path;
+  let finishedAtEnd, finishedEventually = false;
+  const server = createServer(async (req, res) => {
+    if(req.url.startsWith('/receipt/')){
+      const found=finalReceipts.get(req.url.slice('/receipt/'.length));
+      res.statusCode=found?200:404;res.end(JSON.stringify(found??{error:'receipt_not_available'}));return;
+    }
+    res.once('finish', () => { finishedEventually = true; });
+    await gates.guard(async (_req, response) => {
+      response.end(Buffer.alloc(8 * 1024 * 1024));
+      finishedAtEnd = response.writableFinished;
+    })(req,res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await new Promise((resolve, reject) => {
+      const req = get(`http://127.0.0.1:${server.address().port}/abort`, {headers: {'payment-signature': 'proof-abort'}}, response => {
+        assertNativeDiagnostics(new Headers(response.headers), '/abort', 'settled');
+        assert.equal(response.headers['x-sycee-receipt-state'],'pending');
+        path=response.headers['x-sycee-receipt-url'];
+        assert.match(path,/^\/receipt\/[0-9a-f-]{36}$/);
+        response.once('data', () => { response.destroy(); resolve(); });
+        response.on('error', reject);
+      });
+      req.on('error', reject);
+    });
+    const receipt = await completed;
+    assert.equal(finishedAtEnd, false, 'end queued bytes, did not finish');
+    assert.equal(finishedEventually, false);
+    assert.equal(receipt.vsr.delivery.status, 'partial');
+    assert.equal(receipt.vsr.payment.settlement_status, 'settled');
+    assert.equal(receipt.vsr.result.consumed, 'unknown');
+    assert.equal(local.length, 1);
+    assert.equal(gates.ledger().length, 1);
+    const lookup=await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+    assert.equal(lookup.status,200);
+    assert.equal((await lookup.json()).vsr.delivery.status,'partial');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('opt-in native receipt capability returns only the final envelope and separates same-proof arrivals', async () => {
+  const receipts=new Map();
+  const gates=makeGates({
+    nativeReceiptUrlFor: ({receiptId})=>`/receipt/${receiptId}`,
+    verifyPayment: async () => ({ok:true,settlement:'settled'}),
+    onReceipt: (envelope,arrival)=>receipts.set(arrival.receiptId,envelope),
+  });
+  const server=createServer(async(req,res)=>{
+    if(req.url.startsWith('/receipt/')){
+      const item=receipts.get(req.url.slice('/receipt/'.length));
+      res.statusCode=item?200:404;res.end(JSON.stringify(item??{error:'receipt_not_available'}));return;
+    }
+    await gates.guard(async()=>({status:200,body:{ok:true}}))(req,res);
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const base=`http://127.0.0.1:${server.address().port}`;
+    const seen=new Set();
+    for(const count of [1,2]){
+      const res=await fetch(base+'/paid?token=secret',{headers:{'payment-signature':'proof-lookup'}});
+      assertNativeDiagnostics(res.headers, '/paid', 'settled');
+      assert.equal(res.headers.get('x-sycee-receipt-state'),'pending');
+      const path=res.headers.get('x-sycee-receipt-url');
+      assert.match(path,/^\/receipt\/[0-9a-f-]{36}$/);
+      assert.ok(!seen.has(path));seen.add(path);
+      await res.arrayBuffer();
+      const lookup=await fetch(base+path);assert.equal(lookup.status,200);
+      const envelope=await lookup.json();
+      assert.equal(envelope.vsr.delivery.status,'delivered');
+      assert.equal(envelope.vsr.payment.settlement_status,'settled');
+      assert.equal(envelope.vsr.payment.redeem_count,count);
+      assert.equal(envelope.vsr.result.consumed,'unknown');
+    }
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('refusal does not advertise a pending native delivery receipt', async () => {
+  const gates=makeGates({
+    nativeReceiptUrlFor: ({receiptId})=>`/receipt/${receiptId}`,
+    onReceipt:()=>assert.fail('a refusal is not a delivery receipt'),
+    verifyPayment:async()=>({ok:false,reason:'commercial_refusal',settlement:'unknown'}),
+  });
+  const server=createServer(async(req,res)=>{await gates.guard(async()=>assert.fail())(req,res)});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const r=await fetch(`http://127.0.0.1:${server.address().port}/refuse`,{headers:{'payment-signature':'proof-refuse'}});
+    assert.equal(r.status,402);
+    assert.equal(r.headers.get('x-sycee-receipt-state'),null);
+    assert.equal(r.headers.get('x-sycee-receipt-url'),null);
+    assert.ok((await r.json()).refusal_receipt);
+  }finally{await new Promise(resolve=>server.close(resolve));}
 });

@@ -27,7 +27,7 @@ RETURNING count, resources, first_seen`;
 // The historical gate avoids a fabricated ordinal when legacy rows lack an
 // attempt identity. A restart leaves the existing migration marker intact.
 const PRESENTATION_SQL = `INSERT INTO presentation_counters (attempt_identity, count)
-SELECT ?1, 1 WHERE (SELECT legacy_attempt_count FROM presentation_history WHERE singleton = 1) = 0
+SELECT ?1, 1 WHERE EXISTS (SELECT 1 FROM presentation_history WHERE singleton = 1 AND legacy_attempt_count = 0 AND legacy_redemption_count = 0)
   AND NOT EXISTS (SELECT 1 FROM attempts WHERE attempt_identity IS NULL OR presentation IS NULL)
 ON CONFLICT(attempt_identity) DO UPDATE SET count = presentation_counters.count + 1
 RETURNING count`;
@@ -107,7 +107,7 @@ export function memoryStore() {
       const rec = redemptions.get(proofHash);
       // A later rejected/replayed request is not evidence that the proof's
       // already confirmed settlement disappeared. Unknown is not an observation.
-      if (rec && rec.settlement !== 'settled' && settlementObservation(settlement)) rec.settlement = settlement;
+      if (rec && rec.settlement !== 'settled' && !(rec.settlement === 'in_flight' && settlement === 'absent') && settlementObservation(settlement)) rec.settlement = settlement;
     },
     async merchantReceipt(proofHash) {
       for (let i = attempts.length - 1; i >= 0; i--) {
@@ -225,7 +225,7 @@ export function d1Store(db) {
       if (!settlementObservation(settlement)) return;
       try {
         // Keep known settled facts atomically across workers; no read/modify/write race.
-        await run(db, `UPDATE redemptions SET settlement = CASE WHEN settlement = 'settled' THEN 'settled' ELSE ?1 END WHERE proof_hash = ?2`, settlement, proofHash);
+        await run(db, `UPDATE redemptions SET settlement = CASE WHEN settlement = 'settled' THEN 'settled' WHEN settlement = 'in_flight' AND ?1 = 'absent' THEN 'in_flight' ELSE ?1 END WHERE proof_hash = ?2`, settlement, proofHash);
       } catch (err) {
         if (/no such column/i.test(String(err && err.message))) return;
         throw annotateDb(err);
