@@ -24,6 +24,7 @@ const line = (s = '') => process.stdout.write(`${s}\n`);
 const rule = (s) => line(`\n${'─'.repeat(4)} ${s} ${'─'.repeat(Math.max(0, 60 - s.length))}`);
 
 // ---------------------------------------------------------------- server side
+const merchantReceipts = [];
 const gates = createGates({
   resourceId: 'paid.echo.v1',
   protocol: 'x402',
@@ -36,7 +37,7 @@ const gates = createGates({
   agentId: 'demo:merchant',
   keyId: 'demo-01',
   store: memoryStore(),
-  attachReceipt: true,
+  onReceipt: receipt => merchantReceipts.push(receipt),
 });
 
 const server = http.createServer(async (req, res) => {
@@ -76,9 +77,9 @@ try {
   }`);
 
   rule('4. what each side has on record');
-  const merchantEnvelope = JSON.parse(
-    Buffer.from(second.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'),
-  );
+  await second.text();
+  const merchantEnvelope = merchantReceipts.at(-1);
+  line('   seller evidence retained locally after native HTTP finish (not a wire receipt)');
   second.gates.consumedBy('task-demo');
   const agentEnvelope = spend.receipts().at(-1);
 

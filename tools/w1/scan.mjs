@@ -33,7 +33,7 @@ const TIMEOUT_MS = Number(process.env.W1_PROBE_TIMEOUT_MS || 20000);
 async function probeAuthority(origin) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  const fetchImpl = (u) => fetch(u, { signal: ctrl.signal });
+  const fetchImpl = (u, opts = {}) => fetch(u, { ...opts, signal: opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal });
   try {
     const surf = await probeSurfaces(origin, fetchImpl, { timeoutMs: Math.min(8000, TIMEOUT_MS), knownFacilitator: true });
     let predicates = null;
@@ -60,9 +60,9 @@ async function probeAuthority(origin) {
 async function probeSeller(origin, timeoutMs = 6000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  const fetchImpl = (u) => fetch(u, { signal: ctrl.signal });
+  const fetchImpl = (u, opts = {}) => fetch(u, { ...opts, signal: opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal });
   try {
-    // Sellers run no facilitator endpoints; only ask the evidence question.
+    // Do not probe facilitator-specific paths in the seller sample.
     const surf = await probeSurfaces(origin, fetchImpl, { timeoutMs, evidenceOnly: true });
     return { origin, ...surf };
   } catch (e) {
@@ -129,6 +129,7 @@ async function main() {
   const bundle = {
     generated_at: new Date().toISOString(),
     tool: 'gates-probe',
+    scan_method_version: '1.2',
     discovery,
     authority: {
       origins_scanned: authorityOrigins.length,

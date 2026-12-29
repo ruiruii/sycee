@@ -1,4 +1,4 @@
-> This English report is out of date (data from 2026-10-10). The current weekly census is reports/w1.md.
+> **Historical snapshot (2026-10-10), not current.** The original headline below overstated the evidence: 76/77 sampled endpoints returned HTTP (including errors), 150 catalog rows were reported, and 2 candidate surfaces were classified; neither active sales, market-wide coverage, receipt signature validity nor absence of internal evidence was established. The historic text is retained for provenance. [Current bounded report](./w1.md) and [correction log](../TRANSPARENCY.en.md).
 
 # x402 Evidence-Layer Census · W1
 

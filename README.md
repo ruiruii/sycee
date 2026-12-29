@@ -2,17 +2,17 @@
 
 [![CI](https://github.com/ruiruii/sycee/actions/workflows/ci.yml/badge.svg)](https://github.com/ruiruii/sycee/actions/workflows/ci.yml)
 
-**Others prove delivery. SYCEE proves consumption.**
+**SYCEE links payment, delivery and buyer-attested use or discard.**
 
-An HTTP `200` means the bytes arrived. It does not mean the agent put them in a prompt,
-passed them to a tool, or kept them at all. SYCEE records the difference, and counts how
-many times one payment proof was redeemed.
+An HTTP `200` is a successful HTTP status, not proof that the complete response reached
+the buyer or entered a downstream prompt or tool. SYCEE records the parties’ assertions
+and counts observed redemptions of one payment proof.
 
-`SYCEE` is a protocol-agnostic semantic layer for machine payments. It answers two
-questions that x402 and the receipt formats around it do not yet define:
+`SYCEE` is a protocol-agnostic semantic layer for machine payments. It records two
+questions separately from payment and delivery:
 
-1. **Was the paid result actually consumed by downstream context?**
-2. **How many times was the same payment proof redeemed?**
+1. **Does the buyer report downstream use, discard, or unknown?**
+2. **How many times was the same payment proof observed redeemed?**
 
 > We record. Others score. No custody, no fund movement, no reputation score.
 
@@ -36,7 +36,7 @@ git clone https://github.com/ruiruii/sycee.git
 cd sycee
 npm install
 npm run try                           # three receipts, one rule each — thirty seconds
-npm test                              # 397 tests
+npm test                              # run current tests
 npm run verify:py                     # 12 VSR vectors, verified in the Python implementation
 node examples/bilateral-consumption.mjs
 ```
@@ -98,9 +98,9 @@ WHAT THE BUYER RECORDED
   call 2  consumed=no   consumed_by=[]
 ```
 
-Two payments, two deliveries, two signed receipts — and the seller cannot tell them
-apart. Only the buyer's runtime knows which result entered a prompt, and only the buyer
-can sign that. **That signature is the product.**
+Two payments, two deliveries, two signed assertions — and the seller cannot tell their
+downstream use apart. The buyer runtime can sign what it reports; the signature binds
+the statement to the signing key, not the objective truth of use, quality or fault.
 
 The other half of the product is that the two ledgers can be put beside each other. The
 buyer's entries and the seller's refusal rows share one identity (§3.1), so a dispute
@@ -140,7 +140,7 @@ never replaces it, and never touches funds. The anchor is optional — see
 | x402, MPP, AP2 | How does the agent pay? | Standards and SDKs exist | — |
 | x402-receipts, Vauban | Did payment happen, did the seller deliver? | Production code, IETF drafts | Consumption evidence |
 | ERC-8183, VCAP | Did an evaluator judge the work complete? | Escrow / verdict layers | Non-custodial, non-scoring evidence |
-| **SYCEE** | **Was the result consumed? How many redemptions?** | **This repo** | — |
+| **SYCEE** | **What use does the buyer report? How many redemptions were observed?** | **This repo** | — |
 
 An HTTP `200` does not tell you whether the agent:
 
@@ -149,9 +149,10 @@ An HTTP `200` does not tell you whether the agent:
 - stored it in working memory, or
 - showed it to a user.
 
-That gap is **idle spend**: money spent, bytes delivered, value never used. It is also the
-gap where one `payment_proof` can be redeemed against several resources without anyone
-noticing. SYCEE makes both observable.
+One possible issue is **idle spend**: money spent, a result delivered, yet the buyer
+reports no downstream use. Another is a proof redeemed against several resources.
+SYCEE makes the reported evidence and observed redemptions comparable; missing evidence
+stays unknown, not proof of non-use.
 
 ## What SYCEE is not
 
@@ -170,7 +171,7 @@ noticing. SYCEE makes both observable.
 |-------|----------|-------|
 | **L0** | Emit `payment.proof_hash`, `delivery.status`, `result.consumed`, `payment.redeem_count` | Telemetry only |
 | **L1** | L0 + a signed receipt from one side | Assertion, not attestation |
-| **L2** | Two signed artifacts, one merchant and one agent, paired on the same `proof_hash` and `resource_id` | `consumed` attested; the level is the pair's verdict |
+| **L2** | Two signed artifacts, one merchant and one agent, paired on the same `proof_hash` and `resource_id` | buyer assertion signed; the level is the pair's verification result |
 
 Two distinctions matter. First, a merchant can say `delivered`, and must say
 `consumed: unknown` unless the result block is bilaterally co-signed; a merchant that signs
@@ -178,7 +179,8 @@ Two distinctions matter. First, a merchant can say `delivered`, and must say
 about a pair, not a field**: a single envelope that writes `completeness: bilateral` still
 verifies at L1, because the counterpart may not exist, may be unsigned, or may describe a
 different attempt. `linkReceipts()` returns `level: 'L2'` only when both sides verify and
-the roles differ.
+the roles differ. Neither pairing nor signature verification establishes objective
+consumption, quality, fault, or signer identity without independently supplied keys.
 
 ```bash
 npm run verify       # 12 signed vectors, expectations enforced
@@ -232,7 +234,7 @@ All packages are zero-dependency and use Node's native Ed25519.
 ## Integrating
 
 **Merchant side.** `createGates` wraps a handler; it issues the 402 challenge, counts
-redemptions per `proof_hash`, and attaches a signed receipt.
+redemptions per `proof_hash`, and issues signed evidence.
 
 ```js
 import { createGates, memoryStore } from '@sycee/middleware';
@@ -253,7 +255,74 @@ const gates = createGates({
 app.get('/search', gates.guard(async () => ({ status: 200, body: { ok: true } })));
 ```
 
-**Agent side.** `createSpend` wraps `fetch`, captures the merchant receipt, and lets the
+For real Node/Express responses (including returned descriptors), `end()` only
+queues bytes. Merchant-side delivery is signed locally after `finish`; close/error
+before finish records partial/failed delivery. No final delivery receipt header
+or embedded `_gates` payload is emitted on that path. Configure `onReceipt(envelope)`
+to capture the evidence, including late stream completion, and distribute it over
+a separate authorized channel. This changes wire-receipt compatibility for native
+HTTP responses; synchronous response adapters retain their wire receipt behavior.
+Even `finish` is not proof the buyer received or consumed the result. Native
+responses still publish the already-known `x-sycee-members` diagnostics
+(with query null) and both settlement-status aliases before finish; these are
+not final delivery evidence. Delivery-dependent settlement consistency is
+reported only by evaluating final evidence.
+
+For actual HTTP clients, opt in with both `nativeReceiptUrlFor({receiptId})`
+and `onReceipt(envelope, arrival)`. The middleware advertises a same-origin
+absolute-path lookup URL and `x-sycee-receipt-state: pending`, never signed
+pre-finish delivery. Each arrival gets an independent opaque receipt ID. Your
+application must implement the authorized lookup route and persist only the
+final local envelope after finish/close/error. A pending, missing, or expired
+receipt is not proof of non-delivery. The loopback minimal server/client show
+the full retrieval flow; their bounded in-memory capability map (1,000 entries, 5-minute expiry) is demo-only,
+not production access control. Keep receipt capabilities confidential and use
+a durable, authenticated or securely scoped lookup service in production.
+
+On a successful deferred response the buyer SDK initially signs only a
+conservative `partial` observation (`_vendor.buyer_delivery_observation:
+headers_only`): headers arrived, full-body completion is unconfirmed, and no
+payload byte count is asserted. It does not force a body read. After observing
+the complete body, call `response.gates.attestDelivery('delivered')`; report
+`partial`, `failed`, or `timeout` instead if observed. This is the caller's
+attestation, not independent proof. Attachment of a merchant receipt cannot
+upgrade the buyer's delivery observation. L2 means both signed artifacts are
+present and match the linkage criteria, not that delivery observations agree.
+
+After observing the HTTP response, a buyer may explicitly retrieve the
+advertised URL using its own authorized transport. Do not blindly follow a
+seller-supplied URL. Then call
+`response.gates.attachMerchantReceipt(envelope, {merchantKey: pinnedKey})`:
+the SDK verifies the signature, merchant role, proof, independently derived
+attempt identity and original redemption count before attaching it. It does
+not infer buyer usage, fetch any URL automatically or turn missing evidence
+into failure. Old synchronous adapters continue carrying their direct receipt.
+Without opt-in, native clients have no automatic merchant receipt retrieval;
+legacy or unmarked responses retain the existing status-only buyer semantics
+and must not be treated as proof of full body delivery. The native path
+requires application lookup storage and an updated buyer SDK for pairing.
+
+
+Persistent stores must implement atomic `nextPresentation(attemptId)`: presentation
+ordinals are per attempt identity, not per proof. Existing D1 installations must apply
+`examples/demo-merchant/migrations/0002_presentation_counters.sql` and
+`0003_legacy_redemption_history.sql` before paid handling. Migration 0003 also checks
+legacy redemptions without persisted attempts.
+Quiesce old writers before migration; mixed old/new workers are not supported.
+Legacy rows without a consistent presentation history require an operator-approved
+archive/reconciliation and new ledger epoch rather than silently restarting numbering;
+legacy state fails closed. These are local compatibility changes, not a completed rollout.
+
+The optional third `verifyPayment(proof, req, arrival)` argument is an immutable
+arrival snapshot (`proofHash`, `redemptionCount`, `firstPresentation`); use it to
+identify the first owner instead of rereading a mutable count. Existing two-argument
+hooks remain callable. The hook is responsible for observing the payment rail:
+on a refusal, `settlement` must describe an explicit trusted observation about
+the same proof (`pending`, `settled`, or authoritative first-arrival
+`not_submitted`); otherwise return `unknown` or omit it. `ok:false` and
+the refusal reason alone do not establish absence. A newer explicit pending observation can supersede prior absence, but must never replace settled.
+
+**Agent side.** `createSpend` wraps `fetch`, captures the merchant receipt when available, and lets the
 runtime state what happened to the result.
 
 ```js
@@ -268,6 +337,14 @@ const spend = createSpend({
 const res = await spend.fetch('https://api.example/search?q=ai');
 const receipt = res.gates.consumedBy('task_4829');   // or .notConsumed()
 ```
+
+**SDK compatibility:** `scope(taskId, fn)` and `wrapTool(taskId, fn)` now leave
+unmarked results as `unknown` by default, including concurrent executions. Prefer
+explicit `res.gates.consumedBy(taskId)` or `res.gates.notConsumed()` when the buyer
+runtime can report actual downstream use or discard. Legacy task-level defaults
+can be explicitly selected using `{assumeUnknown: false}` for scope and
+`{assumeConsumed: true}` for wrapTool, only when the runtime can attest the inference.
+Scope completion or a successful tool return alone is not that evidence.
 
 **Verification.** Neither side needs the other, or the network:
 
@@ -336,8 +413,8 @@ including the ones that reflect badly on nobody and the one that does — is in
 ## Hosted evidence service
 
 The packages here are free and Apache-2.0. A separate hosted service would keep a
-third-party copy of already-signed receipts and run anchors on request. It is in pilot,
-is **not** built in this repository, and takes no custody. What is open, what is
+third-party copy of already-signed receipts and run anchors on request. It is a pilot concept,
+is **not** built in this repository, and would take no custody. What is open, what is
 commercial, and what the pilot covers: [docs/hosted-service.md](./docs/hosted-service.md).
 
 ## Roadmap

@@ -15,6 +15,7 @@
  *   - store the payment proof (only its hash)
  */
 
+import { randomUUID } from 'node:crypto';
 import {
   buildVSR,
   canonicalJSON,
@@ -58,6 +59,8 @@ function receiptUrl(req, proofHash) {
 /**
  * In-process store. Single-instance only.
  * For multi-instance deployments implement the same interface over Redis.
+ * nextPresentation reserves monotonic, per-identity arrival ordinals; it must
+ * be atomic and persistent for multi-instance stores.
  *
  * `recordSettlement` is how the store carries the one fact a repeat comparison
  * needs: how the attempt that already happened settled. A store that omits it
@@ -67,7 +70,13 @@ function receiptUrl(req, proofHash) {
 export function memoryStore() {
   /** @type {Map<string, {count: number, resources: Set<string>, firstSeen: string, settlement: string|null}>} */
   const map = new Map();
+  const presentations = new Map();
   return {
+    async nextPresentation(attemptId) {
+      const next = (presentations.get(attemptId) ?? 0) + 1;
+      presentations.set(attemptId, next);
+      return next;
+    },
     async incr(proofHash, resourceId) {
       let rec = map.get(proofHash);
       if (!rec) {
@@ -90,7 +99,7 @@ export function memoryStore() {
     },
     async recordSettlement(proofHash, settlement) {
       const rec = map.get(proofHash);
-      if (rec) rec.settlement = settlement;
+      if (rec && rec.settlement !== 'settled' && ['settled', 'in_flight', 'absent'].includes(settlement) && !(rec.settlement === 'in_flight' && settlement === 'absent')) rec.settlement = settlement;
     },
   };
 }
@@ -121,6 +130,14 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
     else await client.set(key, value);
   }
   return {
+    // Reserve at arrival time, independently of the proof/redemption counter.
+    // A Redis INCR is atomic even across processes sharing this prefix.
+    async nextPresentation(attemptId) {
+      const key = prefix + 'presentation:' + attemptId;
+      const next = Number(await client.incr(key));
+      if (next === 1 && ttl !== null && ttl > 0) await client.expire(key, ttl);
+      return next;
+    },
     async incr(proofHash, resourceId) {
       const key = prefix + proofHash;
       const count = await client.incr(key);
@@ -145,7 +162,10 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
       if (raw === null || raw === undefined) return null;
       const resources = await client.smembers(`${key}:resources`);
       const firstSeen = (await client.get(`${key}:first`)) ?? nowISO();
-      const settlement = (await client.get(`${key}:settlement`)) ?? null;
+      const observed = (await client.get(`${key}:settlement`)) ?? null;
+      const settled = await client.get(`${key}:settled`);
+      const pending = await client.get(`${key}:in-flight`);
+      const settlement = settled === '1' ? 'settled' : pending === '1' && observed !== 'settled' ? 'in_flight' : observed;
       return {
         count: Number(raw),
         resources,
@@ -155,7 +175,20 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
     },
     async recordSettlement(proofHash, settlement) {
       const key = prefix + proofHash;
-      await setMaybeExpire(`${key}:settlement`, settlement);
+      if (!['settled', 'in_flight', 'absent'].includes(settlement)) return;
+      // A separate monotonic settled marker makes a concurrent later
+      // non-settled observation unable to erase a known settlement.
+      const previous = await client.get(`${key}:settlement`);
+      if (settlement === 'settled' || previous === 'settled') {
+        await setMaybeExpire(`${key}:settled`, '1');
+        await setMaybeExpire(`${key}:settlement`, 'settled');
+      } else if (settlement === 'in_flight' || previous === 'in_flight') {
+        // A weaker absence arriving concurrently cannot erase a pending fact.
+        await setMaybeExpire(`${key}:in-flight`, '1');
+        await setMaybeExpire(`${key}:settlement`, 'in_flight');
+      } else {
+        await setMaybeExpire(`${key}:settlement`, settlement);
+      }
     },
   };
 }
@@ -163,6 +196,23 @@ export function redisStore(client, { prefix = 'gates:proof:', ttlDays = null } =
 /* ------------------------------------------------------------------ *
  * Middleware factory
  * ------------------------------------------------------------------ */
+
+// Backward compatibility for custom stores without an allocator. This only
+// survives factory recreation with the same store object in this process;
+// persistent/multi-process stores must implement atomic nextPresentation.
+const localPresentationCounters = new WeakMap();
+async function allocatePresentation(store, attemptId) {
+  if (typeof store.nextPresentation === 'function') {
+    const n = await store.nextPresentation(attemptId);
+    if (!Number.isSafeInteger(n) || n < 1) throw new Error('invalid presentation ordinal from store');
+    return n;
+  }
+  let counts = localPresentationCounters.get(store);
+  if (!counts) localPresentationCounters.set(store, counts = new Map());
+  const n = (counts.get(attemptId) ?? 0) + 1;
+  counts.set(attemptId, n);
+  return n;
+}
 
 const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'x-payment-signature', 'payment-proof'];
 
@@ -182,7 +232,7 @@ const PAYMENT_HEADERS = ['payment-signature', 'x-payment', 'x-payment-signature'
  * @param {string} value
  */
 function setAliasedHeader(res, suffix, value) {
-  if (typeof res?.setHeader !== 'function') return;
+  if (typeof res?.setHeader !== 'function' || res.headersSent || res.writableEnded) return;
   res.setHeader(`x-sycee-${suffix}`, value);
   res.setHeader(`x-gates-${suffix}`, value);
 }
@@ -233,6 +283,10 @@ function priorSettlementFor(prior) {
 }
 
 /**
+ * A configured verifyPayment hook is a trusted payment adapter: settlement on
+ * a refusal must be an explicit same-proof rail observation, not a reason
+ * label or an inference from ok:false. Without such an observation use unknown.
+ *
  * @param {{
  *   resourceId: string,
  *   protocol?: string,
@@ -243,8 +297,13 @@ function priorSettlementFor(prior) {
  *   keyId?: string,
  *   store?: ReturnType<typeof memoryStore>,
  *   onSpan?: (attrs: Record<string, unknown>) => void,
+ *   onReceipt?: (envelope: object, arrival?: Readonly<{receiptId: string, proofHash: string, redemptionCount: number, attemptIdentity: string}>) => void,
+ *   nativeReceiptUrlFor?: (arrival: object) => string, // explicit same-origin lookup route; requires onReceipt
  *   attachReceipt?: boolean,
- *   verifyPayment?: (proofHeaderValue: string, req: any) => Promise<{ok: boolean, tradeNo?: string, reason?: string, settlement?: 'settled'|'in_flight'|'absent'|boolean}>,
+ *   verifyPayment?: (proofHeaderValue: string, req: any, arrival: Readonly<{proofHash: string, redemptionCount: number, firstPresentation: boolean}>) => Promise<
+ *     {ok: true, tradeNo?: string, settlement?: 'settled'|'in_flight'|'absent'|boolean}
+ *     | {ok: false, reason?: string, settlement?: 'not_submitted'|'pending'|'settled'|'unknown'}
+ *   >,
  *   resourceFor?: (req: any) => string,
  *   settlementFor?: (proofHeaderValue: string, req: any) => Promise<'settled'|'in_flight'|'absent'|undefined>,
  *   keepRefusals?: boolean,
@@ -375,12 +434,12 @@ export function createGates(config) {
 
   /** Publish the digests so the buyer can locate a divergence without us in it. */
   function attachMembers(req, res) {
-    if (typeof res?.setHeader !== 'function') return;
+    if (typeof res?.setHeader !== 'function' || res.headersSent || res.writableEnded) return;
     res.setHeader('x-sycee-members', Buffer.from(JSON.stringify(memberDigests(req)), 'utf8').toString('base64url'));
   }
 
   /** Record a refusal, and hand the caller the row so it can be surfaced. */
-  function recordRefusal({ req, res, proofHash, attemptId, presentation, reason, settlement, evidenceClass, payTo }) {
+  function recordRefusal({ req, res, proofHash, attemptId, presentation, reason, settlement, final = settlement === 'settled' || settlement === 'not_submitted', evidenceClass, payTo }) {
     if (!ledger) return null;
     const built = ledger.record({
       decision: 'refused',
@@ -390,7 +449,7 @@ export function createGates(config) {
       resourceId: config.resourceFor?.(req) ?? config.resourceId,
       proofHash,
       settlement,
-      final: settlement !== 'pending',
+      final,
       evidenceClass,
       payTo,
     });
@@ -459,66 +518,97 @@ export function createGates(config) {
       const proofHash = sha256(proof);
       const proofSeenAt = nowISO();
 
-      // --- redemption counting happens BEFORE we decide anything else ---
-      const { count, resources, firstSeen } = await store.incr(proofHash, resourceId);
-
-      // --- settlement predicate (SPEC §5.1) ------------------------------
-      // Order of trust: a dedicated `settlementFor` hook, then the payment
-      // verifier's own report, then the transport's wire header. If nothing can
-      // be determined the value stays `in_flight`: "not yet observable" is not
-      // "not settled", and the predicate stays fail-closed.
-      let settlementStatus = 'in_flight';
-
-      // One identity per request: a settled attempt and its refused replay share
-      // it, and `presentation` is what tells the two rows apart.
+      // One identity per arrival. Reserve an ordinal before any verifier
+      // can submit payment. A failed reservation must not mutate proof state.
       const attemptId = identityFor(req);
+      const presentation = ledger ? await allocatePresentation(store, attemptId) : null;
 
-      /**
-       * Which presentation of this attempt this is.
-       *
-       * Counted per identity, not per proof. `redeem_count` asks how many times
-       * one proof was redeemed and answers 1 for two different proofs against
-       * one URL; `presentation` asks how many times one attempt was presented,
-       * and those two proofs are the 1st and 3rd presentation. Reusing the proof
-       * count here gave two accepted rows `presentation: 1` — the same key with
-       * the same ordinal, which the ledger can only read as a contradiction.
-       */
-      function nextPresentation() {
-        if (!ledger) return count;
-        const seen = ledger.rows().filter((row) => row.attempt_identity === attemptId).length;
-        return seen + 1;
+      // Count proof redemptions independently of attempt presentations.
+      const { count, resources, firstSeen } = await store.incr(proofHash, resourceId);
+      // This arrival's proof counter is useful on refusals as well as successes.
+      // Do not re-read a later counter at response/persistence time.
+      setAliasedHeader(res, 'redeem-count', String(count));
+      const nativeFinish = typeof res.writableFinished === 'boolean' && typeof res.once === 'function';
+      // The URL is an opaque capability for this arrival, not a proof hash
+      // or an assertion that delivery already happened. The application must
+      // explicitly provide the corresponding lookup route and receipt sink.
+      const nativeReceipt = nativeFinish && config.nativeReceiptUrlFor && config.onReceipt
+        ? Object.freeze({ receiptId: randomUUID(), proofHash, redemptionCount: count, attemptIdentity: attemptId })
+        : undefined;
+      let nativeReceiptPath;
+      if (nativeReceipt) {
+        const path = config.nativeReceiptUrlFor(nativeReceipt);
+        if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\x00-\x20\\#]/.test(path)) {
+          throw new TypeError('nativeReceiptUrlFor must return a same-origin absolute-path URL');
+        }
+        nativeReceiptPath = path;
       }
+
+
+      // The payment verifier, dedicated hook, then wire observation determine
+      // settlement. In the absence of a signal it remains in_flight.
+      let settlementStatus = 'in_flight';
 
       if (config.verifyPayment) {
         let verdict;
-        let crashed = false;
         try {
-          verdict = await config.verifyPayment(proof, req);
+          // This is the immutable result of the atomic increment for this
+          // arrival, not a count re-read after another request can increment it.
+          verdict = await config.verifyPayment(proof, req, Object.freeze({
+            proofHash, redemptionCount: count, firstPresentation: count === 1,
+          }));
         } catch (err) {
           // A throwing verifier is a refusal with a cause the server cannot
           // state; it still gets recorded rather than escaping as a 500.
           verdict = { ok: false, reason: 'internal_error', detail: String(err && err.message) };
-          crashed = true;
         }
         if (!verdict.ok) {
-          const reason = refusalReasonFor(verdict.reason);
-          // A verifier that returned `ok: false` did reach the rail and can
-          // state the attempt never settled, so `absent` is a fact worth
-          // keeping. A verifier that *threw* cannot: "the rail could not be
-          // read" is not "nothing was submitted". Recording `absent` there
-          // would make a later presentation of this proof look like a first
-          // purchase, when it may be a replay of an attempt whose settlement
-          // we never got to see. Leave the settlement unrecorded so the repeat
-          // comparison stays fail-closed (`could_not_compare`).
-          if (!crashed) await store.recordSettlement?.(proofHash, 'absent');
+          let reason = refusalReasonFor(verdict.reason);
+          // Refusal and settlement are separate facts. Only an explicit
+          // non-submission observation can record 'absent' for this proof.
+          // With no observation, leave the proof's previous settlement intact.
+          let settlement = ['not_submitted', 'pending', 'settled'].includes(verdict.settlement)
+            ? verdict.settlement : 'unknown';
+          // A trusted verifier may report a positive rail observation even
+          // while refusing delivery. Preserve that fact under this proof.
+          // A newer explicit pending rail observation can supersede absence:
+          // the proof may have been submitted since the first arrival. The
+          // atomic store prevents pending from replacing a settled observation.
+          if (settlement === 'settled') {
+            await store.recordSettlement?.(proofHash, 'settled');
+          } else if (settlement === 'pending') {
+            await store.recordSettlement?.(proofHash, 'in_flight');
+          }
+          // A replay claim must agree with the actual prior proof observation;
+          // the hook's label alone does not establish an earlier settlement.
+          if (['replay_already_settled', 'replay_in_flight', 'could_not_compare', 'duplicate_payment'].includes(reason)) {
+            const prior = count > 1 ? priorSettlementFor(await store.get(proofHash)) : undefined;
+            if (prior === 'settled') {
+              reason = 'replay_already_settled';
+              settlement = 'settled';
+            } else if (prior === 'pending') {
+              reason = 'replay_in_flight';
+              settlement = 'pending';
+            } else {
+              reason = 'could_not_compare';
+              settlement = 'unknown';
+            }
+          }
+          // This refusal describes the current arrival, not historical proof
+          // settlement. A repeat must never turn an earlier unknown/settled
+          // proof into absent just because this arrival did not submit again.
+          if (settlement === 'not_submitted' && count === 1) {
+            await store.recordSettlement?.(proofHash, 'absent');
+          }
           const row = recordRefusal({
             req,
-            presentation: nextPresentation(),
+            presentation,
             res,
             proofHash,
             attemptId,
             reason,
-            settlement: 'not_submitted',
+            settlement,
+            final: settlement === 'not_submitted' || settlement === 'settled',
             payTo: config.payTo,
           });
           res.statusCode = 402;
@@ -555,7 +645,7 @@ export function createGates(config) {
         if (verdict.decision === 'refused') {
           const row = recordRefusal({
             req,
-            presentation: nextPresentation(),
+            presentation,
             res,
             proofHash,
             attemptId,
@@ -598,110 +688,195 @@ export function createGates(config) {
       // narrower digest here would give the two records two keys that a verifier
       // cannot line up, which is the one thing the pair exists to let happen.
 
-      // capture the handler's output without changing its behaviour
-      let captured = null;
-      const originalEnd = res.end.bind(res);
-      let wrote = false;
-      const outHeaders = {};
+      // Real Node/Express responses finish asynchronously. end() only queues
+      // bytes: wait for finish before signing local delivery evidence. A close
+      // or error before finish is partial/failed. Synchronous response adapters
+      // may still attach a receipt when their end() commits the response.
+      // Neither kind of evidence proves remote receipt or buyer consumption.
       setAliasedHeader(res, 'proof-hash', proofHash);
-      setAliasedHeader(res, 'redeem-count', String(count));
-
-      const result = await handler(req, res);
-
-      if (result && typeof result === 'object' && 'body' in result) {
-        captured = result;
+      if (nativeFinish) {
+        // These facts are already known before the handler writes headers.
+        // Keep diagnosis and settlement compatibility without asserting that
+        // delivery finished or that the delivery/settlement pair is coherent.
+        attachMembers(req, res);
+        setAliasedHeader(res, 'settlement-status', settlementStatus);
       }
-      wrote = res.writableEnded === true;
+      if (nativeReceiptPath) {
+        setAliasedHeader(res, 'receipt-url', nativeReceiptPath);
+        setAliasedHeader(res, 'receipt-state', 'pending');
+      }
+      const originalEnd = res.end;
+      let envelope = null;
+      let observedStatus = null;
+      let ending = false;
+      let resolveCompletion, rejectCompletion;
+      const completion = nativeFinish ? new Promise((resolve, reject) => {
+        resolveCompletion = resolve;
+        rejectCompletion = reject;
+      }) : null;
+      // A late stream can finish after guard returns null. Prevent an unhandled
+      // rejection if an evidence callback throws after the caller has returned.
+      completion?.catch(() => {});
+      const statusFor = (status) =>
+        Number(status) >= 200 && Number(status) < 300 ? 'delivered' : 'failed';
 
-      const deliveredAt = nowISO();
-      const deliveryStatus = captured
-        ? (captured.status ?? 200) < 400
-          ? 'delivered'
-          : 'failed'
-        : wrote
-          ? 'delivered'
-          : 'delivered';
+      function prepare(deliveryStatus) {
+        const deliveredAt = nowISO();
+        const consistency = settlementConsistency({ deliveryStatus, settlementStatus });
+        const vsr = buildVSR({
+          protocol, resourceId, proofHash, redeemCount: count, redeemResources: resources,
+          settlementStatus, deliveryStatus, deliveredAt,
+          // Seller cannot attest buyer consumption.
+          consumed: 'unknown',
+          requestFingerprint: attemptId, proofSeenAt: firstSeen ?? proofSeenAt, completeSeenAt,
+          amount: config.price, publicKey: config.publicKey, agentId: config.agentId,
+          keyId: config.keyId, role: 'merchant', completeness: 'unilateral_merchant',
+        });
+        return { envelope: signVSR(vsr, config.privateKey), vsr, consistency };
+      }
 
-      // Consumption is observable only by the buyer runtime, not by the seller.
-      // Per SPEC §5.3, a merchant-signed VSR MUST set result.consumed = 'unknown'.
-      // The buyer attests consumption with its own signature via @sycee/agent-sdk
-      // (role 'agent'); linkReceipts() binds the two sides into bilateral evidence.
-      const consumed = 'unknown';
-      const consumedBy = undefined;
+      function commit(candidate) {
+        if (envelope) return envelope;
+        if (ledger) {
+          ledger.record({
+            decision: 'accepted', attemptIdentity: attemptId, presentation,
+            resourceId, proofHash,
+            settlement: settlementStatus === 'settled' ? 'settled' :
+              settlementStatus === 'absent' ? 'unknown' : 'pending',
+            final: settlementStatus === 'settled',
+            payTo: config.payTo,
+          });
+        }
+        envelope = candidate.envelope;
+        // For asynchronously completed streams the guard already returned null.
+        // The callback makes the signed evidence retrievable even without wire headers.
+        config.onReceipt?.(envelope, nativeReceipt);
+        config.onSpan?.(toSpanAttributes(candidate.vsr));
+        return envelope;
+      }
 
-      const completeness = 'unilateral_merchant';
+      function publishHeaders(candidate) {
+        if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+          const encoded = Buffer.from(canonicalJSON(candidate.envelope), 'utf8').toString('base64url');
+          setAliasedHeader(res, 'receipt', encoded);
+          attachMembers(req, res);
+          setAliasedHeader(res, 'receipt-url', receiptUrl(req, proofHash));
+          setAliasedHeader(res, 'settlement-status', settlementStatus);
+          if (candidate.consistency !== 'ok') setAliasedHeader(res, 'settlement-consistency', candidate.consistency);
+        }
+      }
 
-      // Fail-closed is preserved: settlement is not gating, but the pair
-      // (settlement, delivery) is surfaced so a verifier can tell "incomplete"
-      // from "contradiction" (SPEC §5.1).
-      const consistency = settlementConsistency({ deliveryStatus, settlementStatus });
+      function finalize(deliveryStatus) {
+        if (envelope) return envelope;
+        const candidate = prepare(deliveryStatus);
+        if (!nativeFinish) publishHeaders(candidate);
+        return commit(candidate);
+      }
 
-      const vsr = buildVSR({
-        protocol,
-        resourceId,
-        proofHash,
-        redeemCount: count,
-        redeemResources: resources,
-        settlementStatus,
-        deliveryStatus,
-        deliveredAt,
-        consumed,
-        consumedBy,
-        consumedAt: consumed === 'yes' ? deliveredAt : undefined,
-        requestFingerprint: attemptId,
-        proofSeenAt: firstSeen ?? proofSeenAt,
-        completeSeenAt,
-        amount: config.price,
-        publicKey: config.publicKey,
-        agentId: config.agentId,
-        keyId: config.keyId,
-        role: 'merchant',
-        completeness,
-      });
+      function completeNative(deliveryStatus) {
+        try { resolveCompletion(finalize(deliveryStatus)); }
+        catch (err) { rejectCompletion(err); }
+      }
 
-      // The accepted row goes on the same ledger as the refusals, so the two
-      // sides of one attempt are comparable instead of living in two stores.
-      if (ledger) {
-        ledger.record({
-          decision: 'accepted',
-          attemptIdentity: attemptId,
-          presentation: nextPresentation(),
-          resourceId,
-          proofHash,
-          settlement: settlementStatus === 'settled' ? 'settled' : settlementStatus === 'absent' ? 'unknown' : 'pending',
-          final: settlementStatus !== 'in_flight',
-          payTo: config.payTo,
-          evidenceClass: undefined,
+      function sendEnd(context, args, candidate) {
+        // Do not commit success before the actual end() accepts the chunk.
+        // If it throws before headers are written, remove provisional success
+        // headers before an outer framework emits its error response.
+        ending = true;
+        try {
+          if (nativeFinish) return originalEnd.apply(context, args);
+          publishHeaders(candidate);
+          const result = originalEnd.apply(context, args);
+          commit(candidate);
+          return result;
+        } catch (err) {
+          if (!res.headersSent && typeof res.removeHeader === 'function') {
+            for (const prefix of ['x-sycee-', 'x-gates-']) {
+              for (const suffix of ['receipt', 'receipt-url', 'settlement-status', 'settlement-consistency']) {
+                res.removeHeader(prefix + suffix);
+              }
+            }
+            res.removeHeader('x-sycee-members');
+          }
+          if (!envelope) {
+            if (nativeFinish) completeNative(res.headersSent ? 'partial' : 'failed');
+            else finalize(res.headersSent ? 'partial' : 'failed');
+          }
+          throw err;
+        } finally {
+          ending = false;
+        }
+      }
+
+      // statusCode is mutable even after writeHead(); capture the committed
+      // status when possible so a later property assignment cannot alter it.
+      if (typeof res.writeHead === 'function') {
+        const originalWriteHead = res.writeHead;
+        res.writeHead = function (...args) {
+          const out = originalWriteHead.apply(this, args);
+          if (observedStatus === null) observedStatus = Number(args[0]);
+          return out;
+        };
+      }
+      res.end = function (...args) {
+        // Capture status before end sends headers. If already committed,
+        // statusCode has been set by writeHead/implicit headers; do not
+        // attempt any new headers.
+        if (!envelope && !res.writableEnded && !res.destroyed) {
+          observedStatus = observedStatus ?? res.statusCode ?? 200;
+          return sendEnd(this, args, nativeFinish ? null : prepare(statusFor(observedStatus)));
+        }
+        return originalEnd.apply(this, args);
+      };
+
+      if (nativeFinish) {
+        res.once('finish', () => completeNative(statusFor(observedStatus ?? res.statusCode ?? 200)));
+        res.once('close', () => completeNative(res.writableFinished
+          ? statusFor(observedStatus ?? res.statusCode ?? 200)
+          : res.headersSent ? 'partial' : 'failed'));
+        res.once('error', () => completeNative(res.writableFinished
+          ? statusFor(observedStatus ?? res.statusCode ?? 200)
+          : res.headersSent ? 'partial' : 'failed'));
+        // If the transport closed while payment verification was in flight,
+        // the close event is already past. No output should be signed delivered.
+        if (res.destroyed && !res.writableFinished) {
+          completeNative(res.headersSent ? 'partial' : 'failed');
+          return completion;
+        }
+      } else if (typeof res.once === 'function') {
+        res.once('close', () => {
+          if (!envelope && !ending) finalize(res.headersSent ? 'partial' : 'failed');
         });
       }
 
-      const envelope = signVSR(vsr, config.privateKey);
-      const encoded = Buffer.from(canonicalJSON(envelope), 'utf8').toString('base64url');
-
-      setAliasedHeader(res, 'receipt', encoded);
-      // The members this row was keyed over, so the buyer can compare against its
-      // own even when the call succeeded. A success that disagreed on `origin`
-      // would otherwise be rejected by the buyer as unmatched and reported by
-      // nobody as a disagreement.
-      attachMembers(req, res);
-      // No route serves /v1/receipt on this server, so the header points at the
-      // request's own origin rather than a host we do not own.
-      setAliasedHeader(res, 'receipt-url', receiptUrl(req, proofHash));
-      setAliasedHeader(res, 'settlement-status', settlementStatus);
-      if (consistency !== 'ok') setAliasedHeader(res, 'settlement-consistency', consistency);
-      for (const [k, v] of Object.entries(outHeaders)) res.setHeader(k, v);
-
-      config.onSpan?.(toSpanAttributes(vsr));
-
-      if (captured && !wrote) {
-        res.statusCode = captured.status ?? 200;
-        res.setHeader('content-type', 'application/json');
-        const payload = attachReceipt
-          ? { ...(typeof captured.body === 'object' ? captured.body : { data: captured.body }), _gates: envelope }
-          : captured.body;
-        res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+      try {
+        const result = await handler(req, res);
+        if (envelope) return envelope;
+        if (res.writableEnded) return nativeFinish ? completion : finalize(statusFor(observedStatus ?? res.statusCode ?? 200));
+        if (result && typeof result === 'object' && 'body' in result && !res.headersSent && !res.destroyed) {
+          res.statusCode = result.status ?? 200;
+          res.setHeader('content-type', 'application/json');
+          const candidate = nativeFinish ? null : prepare(statusFor(res.statusCode));
+          const payload = attachReceipt && !nativeFinish
+            ? { ...(typeof result.body === 'object' ? result.body : { data: result.body }), _gates: candidate.envelope }
+            : result.body;
+          const serialized = typeof payload === 'string' ? payload : JSON.stringify(payload);
+          sendEnd(res, [serialized], candidate);
+          return nativeFinish ? completion : envelope;
+        }
+        // The handler may still be streaming asynchronously. Do not invent an
+        // already-completed response. end()/close above can record it later.
+        return null;
+      } catch (err) {
+        // Preserve framework error propagation. A handler failure is not a
+        // completed delivery and may still be handled by the outer framework.
+        if (!envelope) {
+          if (nativeFinish) completeNative(res.headersSent ? 'partial' : 'failed');
+          else finalize(res.headersSent ? 'partial' : 'failed');
+        }
+        throw err;
       }
-      return envelope;
+
     };
   }
 
@@ -732,8 +907,6 @@ export function createGates(config) {
  * than dropped, because a refusal that disappears is the failure this avoids.
  */
 const REASON_ALIASES = {
-  replay_already_settled: 'duplicate_payment',
-  replay_in_flight: 'duplicate_payment',
   invalid_proof: 'invalid_signature',
   bad_signature: 'invalid_signature',
   expired: 'authorization_expired',

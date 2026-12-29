@@ -1,19 +1,16 @@
 #!/usr/bin/env node
 /**
  * w1-discover — enumerate x402 evidence-authority endpoints to probe, and
- * report the live ecosystem size from the public x402 discovery directories.
+ * sample one response per public x402 discovery directory (no pagination).
  *
  * Two outputs:
  *   1. endpoints.txt  — origins of settlement authorities (facilitators +
  *      ledger / receipt services) that the evidence-layer census scans.
- *   2. discovery.json — live ecosystem size from Circle / CDP discovery
- *      (how many x402 services are published), used as the "population"
- *      backdrop for the evidence-coverage finding.
+ *   2. discovery.json — returned Circle / CDP catalog rows, not a market census
+ *      or a measure of active listings or transactions.
  *
- * The evidence layer is about *attestation*, not settlement. Settlement
- * authorities (facilitators) are the natural publishers of durable evidence;
- * nearly all of them today settle without attesting. That gap is what
- * SYCEE measures.
+ * The evidence layer is about *observations*, not settlement. The seed list
+ * is a sample, and the public paths cannot establish absent internal records.
  */
 
 import { writeFile } from 'node:fs/promises';
@@ -26,7 +23,7 @@ const DISCOVERY_SOURCES = [
 
 // Settlement authorities + evidence publishers to census for evidence posture.
 // automaton-sovereign = reference hash-chained ledger; bsvkey = signed-receipt
-// service; the rest are public x402 facilitators (settle, typically no ledger).
+// service; the rest are public x402 facilitator candidates.
 const EVIDENCE_SEED = [
   'https://api.automaton-sovereign.workers.dev', // reference hash-chained ledger
   'https://inference.bsvkey.com', // signed delivery receipts + receipt-key
@@ -110,7 +107,7 @@ function extractSellers(items) {
 }
 
 async function main() {
-  const discovery = { sources: [], total_listed: 0, distinct_origins: 0, sellers: [], sampled_origins: [] };
+  const discovery = { sources: [], total_listed: 0, distinct_origins: 0, sellers: [], sampled_origins: [], sampling: "one_response_per_directory_no_pagination_no_resource_deduplication" };
   let allItems = [];
   for (const src of DISCOVERY_SOURCES) {
     const res = await fetchDiscovery(src);
@@ -153,7 +150,7 @@ async function main() {
   if (!process.argv.includes('--quiet')) {
     process.stderr.write(
       `[discover] evidence-authority seed: ${lines.length} origin(s)\n` +
-        `[discover] discovery: ${discovery.total_listed} resource(s), ${sellers.length} distinct seller origin(s)\n` +
+        `[discover] discovery: ${discovery.total_listed} returned row(s), ${sellers.length} distinct seller origin(s)\n` +
         `[discover] seller endpoints to census (excl. authorities): ${sellerLines.length}\n`,
     );
   }

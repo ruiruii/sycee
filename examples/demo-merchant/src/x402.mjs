@@ -118,7 +118,7 @@ export function decodeJsonHeader(value) {
 export function createVerifyPayment(deps) {
   const { config, store, fetchImpl, requirements } = deps;
 
-  return async function verifyPayment(proofHeader, req) {
+  return async function verifyPayment(proofHeader, req, arrival) {
     if (typeof proofHeader !== 'string' || proofHeader.length > 16_384) {
       return refuse(req, 'malformed_payload', config.network);
     }
@@ -134,13 +134,24 @@ export function createVerifyPayment(deps) {
     if (!shape.ok) return refuse(req, shape.reason, config.network);
 
     const proofHash = sha256(proofHeader);
-    const prior = await store.get(proofHash);
-    const count = prior?.count ?? 1;
-
-    if (count > 1) {
-      const verified = await postFacilitator(fetchImpl, config, '/verify', payload, requirements, 10_000);
-      if (!verified.ok) return refuse(req, verified.reason, config.network);
-      return refuse(req, 'duplicate_payment', config.network);
+    // Only the middleware's immutable atomic count can authorize first
+    // settlement. Re-reading a shared count here makes concurrent first and
+    // second arrivals both appear to be repeats, or misattributes ownership.
+    if (!arrival || arrival.proofHash !== proofHash ||
+        !Number.isSafeInteger(arrival.redemptionCount) || arrival.redemptionCount < 1 ||
+        arrival.firstPresentation !== (arrival.redemptionCount === 1)) {
+      return refuse(req, 'internal_error', config.network, 'unknown');
+    }
+    if (!arrival.firstPresentation) {
+      const prior = await store.get(proofHash);
+      await postFacilitator(fetchImpl, config, '/verify', payload, requirements, 10_000);
+      // The read-only verify may be unavailable; it cannot establish
+      // whether the earlier attempt settled. Classify from the stored
+      // observation and never submit a second settlement.
+      if (prior?.settlement === 'settled') return refuse(req, 'replay_already_settled', config.network, 'settled');
+      if (prior?.settlement === 'in_flight') return refuse(req, 'replay_in_flight', config.network, 'pending');
+      if (prior?.settlement === 'absent') return refuse(req, 'commercial_refusal', config.network, 'not_submitted');
+      return refuse(req, 'could_not_compare', config.network, 'unknown');
     }
 
     const verified = await postFacilitator(fetchImpl, config, '/verify', payload, requirements, 10_000);
@@ -153,10 +164,12 @@ export function createVerifyPayment(deps) {
     if (!block.ok) return refuse(req, 'internal_error', config.network);
 
     const settled = await postFacilitator(fetchImpl, config, '/settle', payload, requirements, 20_000);
-    if (!settled.ok) return refuse(req, settled.reason, config.network);
+    // Once /settle was attempted, a missing or unsuccessful response is not
+    // affirmative evidence that no transaction was ever submitted.
+    if (!settled.ok) return refuse(req, settled.reason, config.network, 'unknown');
     const tx = asTxHash(settled.body?.transaction);
     if (!settled.body?.success || !tx) {
-      return refuse(req, mapFacilitatorReason(settled.body?.errorReason), config.network);
+      return refuse(req, mapFacilitatorReason(settled.body?.errorReason), config.network, 'unknown');
     }
 
     req.sycee = {
@@ -173,7 +186,7 @@ export function createVerifyPayment(deps) {
   };
 }
 
-function refuse(req, reason, network) {
+function refuse(req, reason, network, settlement = 'not_submitted') {
   req.sycee = {
     ...(req.sycee ?? {}),
     paymentResponse: {
@@ -183,7 +196,7 @@ function refuse(req, reason, network) {
       network,
     },
   };
-  return { ok: false, reason };
+  return { ok: false, reason, settlement };
 }
 
 function checkPayload(payload, config) {

@@ -132,15 +132,15 @@ test('agent attests consumption; linking both sides yields bilateral', async () 
   assert.equal(agentEnvelope.vsr.completeness, 'bilateral');
 });
 
-test('unmarked spend inside a scope is reported as idle spend (consumed = no)', async () => {
+test('a scope with explicit complete-use observation reports unmarked spend as idle (consumed = no)', async () => {
   const { transport } = makeMerchant();
   const spend = makeAgent(transport);
 
   await spend.scope('task_9001', async (fetchPaid) => {
     await fetchPaid('https://api.example/search?q=ignored');
-  });
+  }, { assumeUnknown: false });
 
-  // scope() finalizes idle spend entries after the task fn returns
+  // scope() finalizes idle spend after the task returns only with explicit opt-in
   const receipts = spend.receipts();
   const last = receipts[receipts.length - 1];
   assert.equal(last.vsr.result.consumed, 'no');

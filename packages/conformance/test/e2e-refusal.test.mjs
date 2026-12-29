@@ -16,6 +16,7 @@ const AGENT = generateKeyPair();
 const PROOF = 'e2e-proof-1';
 
 async function withServer(fn) {
+  const merchantReceipts = [];
   const gates = createGates({
     resourceId: 'paid.echo.v1',
     protocol: 'x402',
@@ -30,7 +31,7 @@ async function withServer(fn) {
     agentId: 'e2e:merchant',
     keyId: 'e2e-01',
     store: memoryStore(),
-    attachReceipt: true,
+    onReceipt: receipt => merchantReceipts.push(receipt),
   });
 
   const server = http.createServer(async (req, res) => {
@@ -41,7 +42,7 @@ async function withServer(fn) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
-    return await fn(base);
+    return await fn(base, merchantReceipts);
   } finally {
     await new Promise((r) => server.close(r));
   }
@@ -57,7 +58,7 @@ function makeSpend(base) {
 }
 
 test('three calls with one proof: 402, then 200, then a counted replay', async () => {
-  await withServer(async (base) => {
+  await withServer(async (base, merchantReceipts) => {
     // 1. no proof at all -> challenge
     const bare = await fetch(`${base}/paid`);
     assert.equal(bare.status, 402);
@@ -82,12 +83,12 @@ test('three calls with one proof: 402, then 200, then a counted replay', async (
 });
 
 test('buyer and seller receipts link to the same proof', async () => {
-  await withServer(async (base) => {
+  await withServer(async (base, merchantReceipts) => {
     const spend = makeSpend(base);
     const res = await spend.fetch(`${base}/paid`);
-    const merchantEnvelope = JSON.parse(
-      Buffer.from(res.headers.get('x-gates-receipt'), 'base64url').toString('utf8'),
-    );
+    await res.text();
+    assert.equal(res.headers.get('x-gates-receipt'), null);
+    const merchantEnvelope = merchantReceipts.at(-1);
     res.gates.consumedBy('task-e2e');
     const agentEnvelope = spend.receipts().at(-1);
 
@@ -102,12 +103,12 @@ test('buyer and seller receipts link to the same proof', async () => {
 });
 
 test('the seller side cannot claim consumption; only the buyer can', async () => {
-  await withServer(async (base) => {
+  await withServer(async (base, merchantReceipts) => {
     const spend = makeSpend(base);
     const res = await spend.fetch(`${base}/paid`);
-    const merchantEnvelope = JSON.parse(
-      Buffer.from(res.headers.get('x-gates-receipt'), 'base64url').toString('utf8'),
-    );
+    await res.text();
+    assert.equal(res.headers.get('x-gates-receipt'), null);
+    const merchantEnvelope = merchantReceipts.at(-1);
     assert.equal(merchantEnvelope.vsr.result.consumed, 'unknown');
     assert.equal(merchantEnvelope.vsr.signer.role, 'merchant');
 

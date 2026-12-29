@@ -91,7 +91,7 @@ const gates = createGates({
   agentId: 'erc8004:8453:0xQUICKSTART',
   keyId: 'quickstart-01',
   // In-memory redemption store: single process, lost on restart. See README.
-  attachReceipt: true,
+  onReceipt: envelope => console.log(`merchant receipt (local): ${JSON.stringify(envelope)}`),
   verifyPayment: verifyWithFacilitator,
 });
 
@@ -102,7 +102,7 @@ app.get('/health', (req, res) => {
 });
 
 // The guarded handler returns { status, body }; createGates writes the response
-// and adds x-sycee-receipt / x-sycee-redeem-count headers.
+// and adds proof/count headers. Native delivery receipt is local after finish.
 app.get(
   '/search',
   gates.guard(async (req, res) => {

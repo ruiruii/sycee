@@ -1,11 +1,9 @@
 /**
  * @sycee/agent-sdk — buyer-side (agent runtime) reference implementation.
  *
- * Two things only the buyer runtime can know:
- *   1. whether the paid result was actually referenced downstream  -> result.consumed
- *   2. how fresh the result was when it was used                   -> result.freshness_s
- *
- * The seller cannot observe either. This SDK instruments them and co-signs.
+ * Buyer-side claims about downstream use and freshness. The seller cannot
+ * infer them from delivery. The buyer signs its own report; the signature is
+ * not independent proof of the underlying use.
  */
 
 import { buildVSR, sha256, canonicalJSON, signVSR, toSpanAttributes, verifyVSR, nowISO, SCHEMA_VERSION, attemptIdentity, SIGNATURE_TRUST } from '@sycee/core';
@@ -151,7 +149,7 @@ export function createSpend(config) {
    * @param {string} url
    * @param {RequestInit} [init]
    */
-  async function spendFetch(url, init = {}) {
+  async function fetchWithEntry(url, init = {}, onEntry) {
     const method = (init.method ?? 'GET').toUpperCase();
     let res = await fetchImpl(url, init);
 
@@ -190,6 +188,15 @@ export function createSpend(config) {
       }
     }
 
+    // Pending native receipt transport is opt-in. Do not follow this URL on
+    // behalf of the caller: it is untrusted response data, not authorization.
+    const deferredDelivery = res.headers.get('x-sycee-receipt-state') === 'pending';
+    const advertisedUrl = deferredDelivery
+      ? res.headers.get('x-sycee-receipt-url') : null;
+    const deferredUrl = typeof advertisedUrl === 'string' && advertisedUrl.startsWith('/') && !advertisedUrl.startsWith('//') && !/[\x00-\x20\\#]/.test(advertisedUrl) ? advertisedUrl : null;
+    const announcedCount = res.headers.get('x-sycee-redeem-count');
+    const redeemCount = typeof announcedCount === 'string' && /^[1-9][0-9]*$/.test(announcedCount)
+      && Number.isSafeInteger(Number(announcedCount)) ? Number(announcedCount) : null;
     // A refusal is the seller's answer to a payment that was already sent. It
     // comes back as a signed receipt in the 402 body, and until now this SDK
     // dropped it — so the buyer's own ledger was missing exactly the case where
@@ -216,23 +223,71 @@ export function createSpend(config) {
       decision: res.ok ? 'accepted' : refusal ? 'refused' : 'unknown',
       proofHash,
       deliveredAt: nowISO(),
-      deliveryStatus: res.ok ? 'delivered' : 'failed',
+      deliveryStatus: res.ok ? (deferredDelivery ? 'partial' : 'delivered') : 'failed',
+      ...(deferredDelivery && res.ok ? { buyerDeliveryObservation: 'headers_only' } : {}),
       status: res.status,
       refusal,
       merchantReceipt,
+      ...(typeof deferredUrl === 'string' && deferredUrl.trim() ? { merchantReceiptUrl: deferredUrl } : {}),
       consumed: 'unknown',
       consumedBy: [],
       consumedAt: null,
     };
     ledger.push(entry);
+    onEntry?.(entry);
 
-    Object.defineProperty(res, 'gates', { value: makeHandle(entry), enumerable: false });
+    Object.defineProperty(res, 'gates', { value: makeHandle(entry, Object.freeze({ proofHash, attemptIdentity: identity.id, redeemCount, deferredUrl: entry.merchantReceiptUrl, deferredDelivery: deferredDelivery && res.ok })), enumerable: false });
     return res;
   }
 
-  function makeHandle(entry) {
+  function spendFetch(url, init = {}) {
+    return fetchWithEntry(url, init);
+  }
+
+  // Ownership is attached to this invocation's fetch callback, not the task ID
+  // or a slice of the shared ledger. Concurrent/nested invocations (including
+  // identical task IDs) and direct fetch calls may complete in any order.
+  function invocationFetch(entries) {
+    return (url, init) => fetchWithEntry(url, init, (entry) => entries.push(entry));
+  }
+
+  function makeHandle(entry, binding = null) {
     return {
       proofHash: entry.proofHash,
+      ...(binding?.deferredUrl ? { merchantReceiptUrl: binding.deferredUrl } : {}),
+      // Deferred HTTP headers are not full-body observation. This is an
+      // explicit buyer-reported observation, not an independent transport check.
+      ...(binding?.deferredDelivery ? {
+        attestDelivery(status) {
+          if (!['delivered', 'partial', 'failed', 'timeout'].includes(status)) throw new TypeError('invalid buyer delivery observation');
+          entry.deliveryStatus = status;
+          entry.buyerDeliveryObservation = 'caller_attested';
+          entry.deliveredAt = nowISO();
+          return receipt(entry);
+        },
+      } : {}),
+      /**
+       * Attach a separately obtained post-finish merchant receipt. The caller
+       * must read the body and authorize any lookup itself, and supply a key
+       * pinned independently of the receipt. No URL is fetched by this SDK.
+       * Successful attachment does not infer downstream use.
+       */
+      attachMerchantReceipt(envelope, { merchantKey } = {}) {
+        if (!binding?.deferredUrl) throw new Error('no deferred merchant receipt was announced');
+        if (!binding.attemptIdentity || binding.redeemCount === null) throw new Error('deferred receipt binding unavailable');
+        if (typeof merchantKey !== 'string' || !merchantKey.trim()) throw new Error('pinned merchantKey required');
+        const snapshot = JSON.parse(canonicalJSON(envelope));
+        const verdict = verifyVSR(snapshot, { signingPublicKey: merchantKey });
+        if (!verdict.valid || verdict.signatureTrust !== SIGNATURE_TRUST.VERIFIED) throw new Error('merchant receipt signature or schema invalid');
+        const vsr = snapshot.vsr;
+        if (vsr.signer?.role !== 'merchant') throw new Error('merchant receipt role mismatch');
+        if (vsr.payment?.proof_hash !== binding.proofHash) throw new Error('merchant receipt proof mismatch');
+        if (vsr.request_fingerprint !== binding.attemptIdentity) throw new Error('merchant receipt attempt mismatch');
+        if (vsr.payment?.redeem_count !== binding.redeemCount) throw new Error('merchant receipt redemption mismatch');
+        if (entry.merchantReceipt && canonicalJSON(entry.merchantReceipt) !== canonicalJSON(snapshot)) throw new Error('conflicting merchant receipt');
+        entry.merchantReceipt = snapshot;
+        return receipt(entry);
+      },
       /**
        * Record that this paid result was referenced downstream.
        * @param {string|string[]} by task_id / message_id / conversation_id
@@ -285,7 +340,10 @@ export function createSpend(config) {
       keyId: config.keyId,
       role: 'agent',
       completeness: entry.merchantReceipt ? 'bilateral' : 'unilateral_agent',
-      extra: resourceIdSynthetic ? { _vendor: { resource_id_synthetic: true } } : undefined,
+      extra: resourceIdSynthetic || entry.buyerDeliveryObservation ? { _vendor: {
+        ...(resourceIdSynthetic ? {resource_id_synthetic:true} : {}),
+        ...(entry.buyerDeliveryObservation ? {buyer_delivery_observation:entry.buyerDeliveryObservation} : {}),
+      } } : undefined,
     });
     const envelope = signVSR(vsr, config.privateKey);
     config.onSpan?.(toSpanAttributes(vsr));
@@ -293,35 +351,41 @@ export function createSpend(config) {
   }
 
   /**
-   * Run a task scope. Paid results fetched inside the scope and never marked
-   * consumed are finally recorded as `consumed = no` (idle spend),
-   * unless `assumeUnknown` is set.
+   * Run a task scope. Unmarked results are unknown by default. A caller who
+   * can attest complete observation of all downstream use may explicitly set
+   * `assumeUnknown: false` to report unmarked successful deliveries as idle
+   * spend. Direct fetches and still-unfinished fetches are not included.
    */
-  async function scope(taskId, fn, { assumeUnknown = false } = {}) {
-    const before = ledger.length;
-    const out = await fn(spendFetch, taskId);
-    for (let i = before; i < ledger.length; i++) {
-      const entry = ledger[i];
-      if (entry.consumed === 'unknown' && !assumeUnknown) {
-        entry.consumed = 'no';
-        receipt(entry);
+  async function scope(taskId, fn, { assumeUnknown = true } = {}) {
+    const entries = [];
+    const out = await fn(invocationFetch(entries), taskId);
+    if (assumeUnknown === false) {
+      for (const entry of entries) {
+        if (entry.deliveryStatus === 'delivered' && entry.consumed === 'unknown') {
+          entry.consumed = 'no';
+          receipt(entry);
+        }
       }
     }
     return out;
   }
 
-  /** Wrap a tool function so every paid call inside it is attributed to `taskId`. */
-  function wrapTool(taskId, fn) {
+  /**
+   * Wrap a tool invocation. A successful call is not evidence that its result
+   * was used, so the default leaves unmarked results unknown. A caller who
+   * can attest that every successfully delivered result is referenced by this
+   * task may explicitly opt in with `{ assumeConsumed: true }`. Failed and
+   * unfinished deliveries remain unknown; explicit handles take precedence.
+   */
+  function wrapTool(taskId, fn, { assumeConsumed = false } = {}) {
     return async (...args) => {
-      const before = ledger.length;
-      const out = await fn(spendFetch, ...args);
-      for (let i = before; i < ledger.length; i++) {
-        const entry = ledger[i];
-        if (entry.consumed === 'unknown') {
-          entry.consumedBy = [taskId];
-          entry.consumed = 'yes';
-          entry.consumedAt = nowISO();
-          receipt(entry);
+      const entries = [];
+      const out = await fn(invocationFetch(entries), ...args);
+      if (assumeConsumed === true) {
+        for (const entry of entries) {
+          if (entry.deliveryStatus === 'delivered' && entry.consumed === 'unknown') {
+            makeHandle(entry).consumedBy(taskId);
+          }
         }
       }
       return out;
@@ -403,6 +467,14 @@ export function linkReceipts(merchantEnvelope, agentEnvelope, opts = {}) {
     );
   }
 
+  const merchantDelivery = merchantEnvelope?.vsr?.delivery?.status;
+  const agentDelivery = agentEnvelope?.vsr?.delivery?.status;
+  if (merchantDelivery && agentDelivery && merchantDelivery !== agentDelivery) {
+    warnings.push(`delivery observations differ: merchant=${merchantDelivery}, buyer=${agentDelivery}; bilateral evidence presence does not establish delivery truth`);
+  }
+  if (agentEnvelope?.vsr?._vendor?.buyer_delivery_observation === 'headers_only') {
+    warnings.push('buyer delivery observation is headers-only: full body completion is unconfirmed; partial is conservative, not an assertion of payload bytes');
+  }
   const complete = problems.length === 0;
 
   // The pair-level answer to the same question verifyVSR answers per envelope.

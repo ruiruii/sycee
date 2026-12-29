@@ -8,9 +8,8 @@
  *   - authority: settlement authorities (facilitators + ledgers/receipts)
  *   - seller:    resource servers from the public x402 discovery directories
  *
- * The report's punchline is the gap between ecosystem size (how many public
- * x402 endpoints exist) and evidence coverage (how few publish durable,
- * verifiable attestation of settlement).
+ * Report catalog rows and candidate evidence paths observed in this sample,
+ * not a census of active services or a signature verification.
  */
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -35,9 +34,9 @@ const POSTURE_ORDER = ['attestation-ledger', 'signed-receipt', 'settlement-only'
 // with the measurement that supports it, the method version that produced it,
 // and a way for anyone to reproduce it. A verdict with no measured value is
 // NOT silently published — it is marked `unsubstantiated`.
-const METHOD_VERSION = '1.1';
+const METHOD_VERSION = '1.2';
 const RAW_BUNDLE_PATH = 'tools/w1/w1-raw.json';
-const RAW_BUNDLE_URL = `https://raw.githubusercontent.com/ruiruii/sycee/main/${RAW_BUNDLE_PATH}`;
+const RAW_BUNDLE_URL = `../${RAW_BUNDLE_PATH}`;
 const JSON_OUT_REL = 'reports/w1.json';
 
 function postureCounts(results) {
@@ -52,7 +51,8 @@ function render(bundle) {
   const aResults = authority.results || [];
   const sResults = seller.results || [];
   const d = bundle.discovery || {};
-  const gen = (bundle.generated_at || new Date().toISOString()).replace('T', ' ').slice(0, 16);
+  const gen = bundle.generated_at ? bundle.generated_at.replace('T', ' ').slice(0, 16) + ' UTC' : '未知';
+  const scanMethod = bundle.scan_method_version || '1.1（历史产物未单列扫描版本）';
 
   const aCounts = postureCounts(aResults);
   const sCounts = postureCounts(sResults);
@@ -90,22 +90,19 @@ function render(bundle) {
   for (const r of sResults) popSet.add(r.origin);
   const population = popSet.size;
 
-  // Evidence-exposing = anything that publishes a durable, verifiable surface.
-  const evidenceExposing =
-    (aCounts['attestation-ledger'] || 0) +
-    (aCounts['signed-receipt'] || 0) +
-    (sCounts['attestation-ledger'] || 0) +
-    (sCounts['signed-receipt'] || 0);
+  // Count observed responses and candidate surfaces, not live services.
+  const reachable = new Set([...aResults, ...sResults].filter((r) => r.reachable).map((r) => r.origin)).size;
+  const evidenceExposing = new Set([...aResults, ...sResults].filter((r) => ['attestation-ledger', 'signed-receipt'].includes(r.posture)).map((r) => r.origin)).size;
 
   const lines = [];
   lines.push('# x402 证据层现状报告 · W1');
   lines.push('');
   lines.push(
-    `> 生成时间：${gen} · 工具：gates-probe · 普查端点：权威层 ${authority.origins_scanned}（可达 ${authority.reachable}）｜卖家层 ${seller.origins_scanned}（可达 ${seller.reachable}）`,
+    `> 原始扫描时间：${gen} · 工具：gates-probe · 样本端点：权威层 ${authority.origins_scanned}（有 HTTP 响应 ${authority.reachable}）｜卖家层 ${seller.origins_scanned}（有 HTTP 响应 ${seller.reachable}）`,
   );
-  if (d.total_listed) {
+  if (d.total_listed !== undefined && d.total_listed !== null) {
     lines.push(
-      `> 生态规模（公开 discovery 目录所列 x402 资源）：${d.total_listed} 个资源，跨 ${d.sources?.length || '?'} 个目录、${d.distinct_origins || '?'} 个卖家 origin`,
+      `> 目录样本：${d.total_listed} 条返回记录（未分页、未按资源去重），来自 ${d.sources?.filter((s) => s.ok).length ?? "?"} 个成功响应目录、${d.distinct_origins ?? "?"} 个可解析卖家 origin`,
     );
   }
   lines.push('');
@@ -119,15 +116,17 @@ function render(bundle) {
   lines.push('|---|---|');
   lines.push(`| 方法版本 | \`v${METHOD_VERSION}\` |`);
   lines.push(`| 扫描时间 | ${gen} |`);
+  lines.push(`| 原始扫描方法 | ${scanMethod} |`);
+  lines.push(`| 报告解释版本 | v${METHOD_VERSION}（历史数据重渲染不表示重新扫描） |`);
   lines.push(`| 原始扫描产物（含每个谓词的实测数值） | [\`${RAW_BUNDLE_PATH}\`](${RAW_BUNDLE_URL}) |`);
   lines.push(`| 机器可读输出 | \`${JSON_OUT_REL}\` |`);
   lines.push(`| 谓词级判定数 | ${verdictsPublished}（其中无数值支撑而**主动标注**者：${unsubstantiated}） |`);
-  lines.push(`| 覆盖度结论数 | 3（§1 生态覆盖、§2 权威层形态、§3 卖家层形态；支撑数值见各节计数表与 §5 逐端点明细） |`);
+  lines.push(`| 覆盖度结论数 | 3（§1 抽样覆盖、§2 权威层形态、§3 卖家层形态；支撑数值见各节计数表与 §5 逐端点明细） |`);
   lines.push('');
   lines.push(
     ledgerResults.length
       ? '谓词级判定逐条列于 §4.1；§1–§3 的覆盖度结论另计，两者不混在同一计数里。'
-      : '本次普查未发现哈希链账本形态的端点，因此谓词级判定为 0——这是实测结果，不是漏报。§1–§3 的覆盖度结论另计，支撑数值就在各节计数表和 §5 逐端点明细中。',
+      : '本次权威样本中没有可用的账本谓词输出，因此本报告没有谓词级判定；这不证明总体无账本。§1–§3 的覆盖度结论另计，支撑数值就在各节计数表和 §5 逐端点明细中。',
   );
   lines.push('');
   lines.push('**判定纪律（对我们自己同样适用）：**');
@@ -149,37 +148,38 @@ function render(bundle) {
   lines.push('## 0.1 判定对象');
   lines.push('');
   lines.push(
-    '本报告只测量**已发布证据的覆盖度**，不对任何实现者打分，也不给实现者排名。SYCEE 在此是**测量方**——持续记录"哪个端点公开了持久可验证存证、哪个只结算不存证"，既不拥有标准，也不托管资产。',
+    "本报告仅记录抽样端点的**指定公开路径响应及候选证据面**，不对实现者排名或打分。SYCEE 既不拥有标准，也不托管资产。候选面不是签名验证结果，未检出不等于不存在。",
   );
   lines.push('');
   lines.push('| 形态 | 含义 |');
   lines.push('|---|---|');
-  lines.push('| `attestation-ledger` | 可读的哈希链账本（automaton 式）——持久、可独立验证的存证 |');
-  lines.push('| `signed-receipt` | 公布签名回执 + 密钥文档（bsvkey 式）——每笔交付可离线验证 |');
-  lines.push('| `settlement-only` | 可达的 x402 facilitator，但**无持久存证面**（只结算、不存证） |');
-  lines.push('| `no-evidence` | 可达但未暴露上述任何证据面（卖家层常态） |');
-  lines.push('| `unreachable` | 无法连接 |');
+  lines.push("| `attestation-ledger` | 指定账本路径返回候选 JSON；哈希链等性质需单独验证 |");
+  lines.push("| `signed-receipt` | 指定 receipt-key 路径返回候选 JSON；未验证回执签名或逐笔交付 |");
+  lines.push("| `settlement-only` | 权威样本有 HTTP 响应，但未检出所查账本/回执密钥候选面（历史机器标签，不证明只结算） |");
+  lines.push("| `no-evidence` | 有 HTTP 响应，但未检出所查证据面 |");
+  lines.push("| `unreachable` | 本次所查路径均未返回 HTTP 响应 |");
   lines.push('');
 
   // ── Punchline: ecosystem size vs evidence coverage ────────────────────────
-  lines.push('## 1. 生态规模 vs 存证覆盖（核心结论）');
+  lines.push("## 1. 样本规模与候选证据面覆盖");
   lines.push('');
   lines.push('| 维度 | 数量 |');
   lines.push('|---|--:|');
-  lines.push(`| 公开 x402 资源（卖家提供的受保护端点） | ${d.total_listed || '?'} |`);
-  lines.push(`| 去重卖家 origin | ${d.distinct_origins || '?'} |`);
+  lines.push(`| 公开目录返回记录（未分页、未去重） | ${d.total_listed ?? "?"} |`);
+  lines.push(`| 可解析去重卖家 origin | ${d.distinct_origins ?? "?"} |`);
   lines.push(`| 结算权威（facilitator + 账本/回执服务） | ${authority.origins_scanned} |`);
-  lines.push(`| **普查总端点（去重并集）** | **${population}** |`);
-  lines.push(`| **暴露持久可验证存证的端点** | **${evidenceExposing}** |`);
+  lines.push(`| **抽样总端点（去重并集）** | **${population}** |`);
+  lines.push(`| **至少一个路径有 HTTP 响应（含错误响应）** | **${reachable}/${population}** |`);
+  lines.push(`| **检出候选账本或回执密钥面** | **${evidenceExposing}** |`);
   lines.push('');
   const coveragePct = population ? Math.round((evidenceExposing / population) * 100) : 0;
   lines.push(
-    `**结论**：公开 x402 生态里已有 **${d.total_listed || '?'}** 个资源在卖、至少 **${population}** 个结算/出售端点在线，但其中只有 **${evidenceExposing}** 个（${coveragePct}%）暴露持久可验证的证据面——其余全部"只结算、不存证"。这就是 SYCEE 证据层要填补的市场空间。`,
+    `**结论**：本次 ${population} 个抽样端点中，${reachable} 个至少有一个所查路径返回 HTTP 响应（含错误响应），${population - reachable} 个未获响应；${evidenceExposing} 个（约 ${coveragePct}% 的抽样端点）检出候选账本或回执密钥面。这是后续访谈和技术验证的线索，并非市场规模、活跃付费调用、客户需求、签名有效性、采用率或其他端点没有内部账目的证明。`,
   );
   lines.push('');
 
   // ── Authority layer distribution ───────────────────────────────────────────
-  lines.push('## 2. 权威层形态分布（17 个 facilitator / 账本 / 回执服务）');
+  lines.push(`## 2. 权威层形态分布（${authority.origins_scanned} 个候选 facilitator / 账本 / 回执服务）`);
   lines.push('');
   lines.push('下表统计结算权威各自的证据形态。');
   lines.push('');
@@ -193,16 +193,16 @@ function render(bundle) {
   }
   lines.push('');
   lines.push(
-    `**测量结果**：在被普查的公开结算权威中，仅 ${(aCounts['attestation-ledger'] || 0)} 个暴露哈希链账本、${(aCounts['signed-receipt'] || 0)} 个暴露签名回执；其余 ${(aCounts['settlement-only'] || 0)} 个 facilitator 只结算、**不提供持久可验证存证**。`,
+    `**测量结果**：权威样本中，${(aCounts["attestation-ledger"] || 0)} 个检出账本候选面、${(aCounts["signed-receipt"] || 0)} 个检出回执密钥候选面。${(aCounts["settlement-only"] || 0)} 个归入历史 settlement-only 标签（已响应、所查证据面未检出），${(aCounts["unreachable"] || 0)} 个未获 HTTP 响应。`,
   );
   lines.push('');
 
   // ── Seller layer distribution ──────────────────────────────────────────────
-  lines.push('## 3. 卖家层普查（公开 discovery 目录所列资源服务器）');
+  lines.push("## 3. 卖家层抽样（公开 discovery 目录所列资源服务器）");
   lines.push('');
   if (seller.origins_scanned) {
     lines.push(
-      `对 ${seller.origins_scanned} 个去重卖家 origin 逐一探测其是否**自建**持久存证面（哈希链账本 / 签名回执）。卖家通常把结算委托给 facilitator，自身不跑账本——下面验证这一假设。`,
+      `对 ${seller.origins_scanned} 个去重卖家 origin 探测指定账本及回执密钥候选路径；不判断其内部架构、存证归属或是否委托结算。`,
     );
     lines.push('');
     lines.push('| 形态 | 端点数 | 占比 |');
@@ -216,7 +216,7 @@ function render(bundle) {
     lines.push('');
     const sEvidence = (sCounts['attestation-ledger'] || 0) + (sCounts['signed-receipt'] || 0);
     lines.push(
-      `**结论**：卖家层里自建存证面的端点为 **${sEvidence}** 个。绝大多数卖家可达但暴露无证据面（no-evidence），印证了"存证责任完全落在 facilitator 一侧、而 facilitator 也几乎不存证"的结构性缺口。`,
+      `**结论**：本次卖家样本中 **${sEvidence}** 个端点检出候选证据面。${seller.reachable} 个收到 HTTP 响应。未检出只适用于所查路径，不表示没有其他公开接口、内部记录、存证能力或外部服务。`,
     );
   } else {
     lines.push('_本次 discovery 未返回可解析的卖家清单（端点不可达或格式变更），卖家层暂缺。_');
@@ -275,9 +275,9 @@ function render(bundle) {
   }
   lines.push('');
   if (seller.origins_scanned) {
-    lines.push('**卖家层**（仅列非 unreachable；按资源数降序取前 30）');
+    lines.push("**卖家层**（仅列收到 HTTP 响应者；按本次目录返回记录数降序取前 30，非流量或销售排名）");
     lines.push('');
-    lines.push('| 端点 | 形态 | 资源数 | 所用 facilitator |');
+    lines.push("| 端点 | 形态 | 返回记录数 | 目录披露的 facilitator |");
     lines.push('|---|---|--:|---|');
     const sellersMeta = (d.sellers || []).reduce((m, s) => ((m[s.origin] = s), m), {});
     const shown = sResults
@@ -296,10 +296,10 @@ function render(bundle) {
   // ── Method ─────────────────────────────────────────────────────────────────
   lines.push('## 6. 判定方法');
   lines.push('');
-  lines.push('- **形态分类**：逐端点探测候选面（`/v2/ledger`、`/v2/pubkey`、`/v1/receipt-key`；权威层另加 `/supported`、`/health`）。仅当该路径返回 **2xx 且为 JSON 文档** 时才计为"证据面存在"——HTML 落地页/错误页不计，避免误报。');
-  lines.push('- **可达性**：只要任一被探路径返回了 HTTP 响应（含 404）即视为可达；全部无响应才算不可达——避免把"活但不存证"的卖家误判为宕机。');
-  lines.push('- **卖家层**只问证据问题（是否自建账本/回执），不问 facilitator 专属端点。');
-  lines.push('- **生态规模**：取自 Circle / CDP 公开 discovery 目录所列 x402 资源数及去重卖家 origin。');
+  lines.push("- **形态分类**：探测 `/v2/ledger`、`/v2/pubkey`、`/v1/receipt-key`（权威层另加 `/supported`、`/health`）。v1.2 新扫描仅将 **2xx 且可解析为 JSON** 的响应计为候选面；旧扫描允许 2xx/3xx，历史原始值保留。分类未检查文档 schema 或签名，不能排除全部误报。");
+  lines.push("- **可达性**：任一被探路径返回 HTTP 响应（含 404）即算已响应；未获响应不代表全局离线，收到响应亦不代表可结算。");
+  lines.push("- **卖家层**仅探指定账本及回执密钥候选面，不探 facilitator 专属路径。");
+  lines.push("- **目录样本**：Circle / CDP 公开 discovery 各请求一次，未翻页，资源记录未去重；origin 按可解析 URL 去重。");
   lines.push('- **哈希链账本谓词**：同《现状报告》原 7 条（hashIntegrity / chainContinuity / keyring.historyAware / contentBinding / settlementLinkage / redeemCountDerivable / settlementTrivalued）。');
   lines.push('- **contentBinding**：统计 `dataHash === sha256("{}")` 的条目占比——"签空对象"测量来源。');
   lines.push('- **settlementLinkage / redeemCountDerivable**：需请求 fingerprint；缺省报 `pending`（已知缺口，非失败）。');
@@ -309,7 +309,7 @@ function render(bundle) {
   lines.push('');
   lines.push('- 端点清单：公开 x402 facilitator + ledger/receipt 服务种子（`discover.mjs` 的 `EVIDENCE_SEED`）。');
   lines.push('- 卖家清单：Circle / CDP 公开 discovery 目录所列资源服务器的去重 origin。');
-  lines.push('- 生态规模：`GET https://api.circle.com/v2/x402/discovery/resources` 等公开目录。');
+  lines.push('- 目录样本：`GET https://api.circle.com/v2/x402/discovery/resources` 等公开目录。');
   lines.push('- 复现：');
   lines.push('  ```');
   lines.push('  node tools/w1/discover.mjs --out endpoints.txt --sellers-out sellers.txt --discovery-out discovery.json');
@@ -321,8 +321,8 @@ function render(bundle) {
   lines.push('## 8. 已知限制');
   lines.push('');
   lines.push('- 沙箱无法直连大多数端点（DNS 被占位），真实扫描由 GitHub Actions 官方 runner 每周执行并回写本报告。');
-  lines.push('- 单点真实账本（automaton-sovereign）的结算绑定半依赖对方公布 request fingerprint；未公布前为 `pending`，属预期缺口。');
-  lines.push('- "settlement-only" / "no-evidence" 仅表示未暴露 SYCEE 所定义的持久存证面，不代表该端点无其他内部账目——判定的是**公开可验证**的证据。');
+  lines.push("- 账本结算绑定依赖对方公布 request fingerprint；未公布前可为 `pending`，代表信息缺口。");
+  lines.push('- "settlement-only" / "no-evidence" 仅表示在所查路径未检测到候选面；不能判断其他公开路径、内部账目或结算行为。');
 
   return lines.join('\n') + '\n';
 }
@@ -353,6 +353,10 @@ function machineReadable(bundle) {
   }
   return {
     method_version: METHOD_VERSION,
+    scan_method_version: bundle.scan_method_version ?? "1.1 (legacy raw bundle unversioned)",
+    interpretation_version: METHOD_VERSION,
+    observation_scope: "sampled paths only; HTTP response includes errors; candidate JSON is not verified evidence",
+    discovery_scope: "one response per directory; no pagination or resource deduplication; not market size or demand",
     generated_at: bundle.generated_at ?? null,
     tool: bundle.tool ?? 'gates-probe',
     ecosystem: bundle.discovery ?? null,
@@ -363,7 +367,7 @@ function machineReadable(bundle) {
     verdicts_unsubstantiated: verdicts.filter((v) => !v.substantiated).length,
     verdicts_note: aResults.some((r) => r.posture === 'attestation-ledger')
       ? 'Predicate-level verdicts are listed above. Coverage conclusions are reported separately in reports/w1.md §1–§3.'
-      : 'No attestation-ledger posture was found in this scan, so the predicate-level verdict list is empty. Coverage conclusions are reported separately in reports/w1.md §1–§3 and backed by the posture tables and §5 per-endpoint detail.',
+      : 'No attestation-ledger posture was found in the authority sample, so the predicate-level verdict list is empty. Coverage conclusions are reported separately in reports/w1.md §1–§3 and backed by the posture tables and §5 per-endpoint detail.',
     coverage_conclusions: 3,
     reproduce: 'node tools/w1/discover.mjs && node tools/w1/scan.mjs && node tools/w1/report.mjs',
   };
