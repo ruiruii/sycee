@@ -319,7 +319,8 @@ test('deferred transport rejects cross-origin or ambiguous lookup paths without 
   }
 });
 
-test('real deferred SDK abort after first chunk never attests complete delivery', async () => {
+for (const finishBeforeBuyerAbort of [false, true]) {
+test(`real deferred SDK abort ${finishBeforeBuyerAbort ? 'after merchant finish' : 'before merchant finish'} never attests complete buyer delivery`, async () => {
   let completed;
   const merchantDone=new Promise(resolve=>{completed=resolve});
   const receipts=new Map();
@@ -331,12 +332,29 @@ test('real deferred SDK abort after first chunk never attests complete delivery'
     nativeReceiptUrlFor:({receiptId})=>`/receipt/${receiptId}`,
     onReceipt:(envelope,arrival)=>{receipts.set(arrival.receiptId,envelope);completed(envelope)},
   });
+  let finished = false, closedBeforeFinish = false;
+  let releaseStream;
+  const streamClosed = new Promise(resolve=>{releaseStream=resolve});
   const server=createServer(async(req,res)=>{
     if(req.url.startsWith('/receipt/')){
       const envelope=receipts.get(req.url.slice('/receipt/'.length));res.statusCode=envelope?200:404;
       res.end(JSON.stringify(envelope??{}));return;
     }
-    await gates.guard(async(_req,response)=>response.end(Buffer.alloc(8*1024*1024)))(req,res);
+    // Track the paid response only, not the initial 402 challenge or lookup.
+    await gates.guard(async(_req,response)=>{
+      response.once('finish',()=>{finished=true});
+      response.once('close',()=>{closedBeforeFinish=!response.writableFinished;releaseStream()});
+      if(finishBeforeBuyerAbort){
+        response.end(Buffer.alloc(1024));
+      }else{
+        response.setHeader('content-length',String(2048));
+        response.write(Buffer.alloc(1024));
+        // Finish cannot precede the peer close because the second chunk is
+        // held by the application, independent of kernel socket capacity.
+        await streamClosed;
+        assert.equal(response.writableFinished,false);
+      }
+    })(req,res);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try {
@@ -346,13 +364,27 @@ test('real deferred SDK abort after first chunk never attests complete delivery'
     const response=await spend.fetch(base+'/paid',{signal:controller.signal});
     assert.equal(response.status,200);
     assert.equal(response.gates.receipt().vsr.delivery.status,'partial');
-    const reader=response.body.getReader();
-    const first=await reader.read();
-    assert.ok(first.value.byteLength>0 && first.value.byteLength<8*1024*1024);
-    controller.abort();
-    await assert.rejects(reader.read());
+    if(finishBeforeBuyerAbort){
+      // Merchant locally finished; buyer explicitly abandons the unread body.
+      await merchantDone;
+      assert.equal(finished,true);
+      assert.equal(response.bodyUsed,false);
+      await response.body.cancel();
+      controller.abort();
+      assert.equal(response.bodyUsed,true);
+    }else{
+      const reader=response.body.getReader();
+      const first=await reader.read();
+      assert.ok(first.value.byteLength>0 && first.value.byteLength<2048);
+      assert.equal(finished,false);
+      controller.abort();
+      await assert.rejects(reader.closed);
+      await streamClosed;
+      assert.equal(closedBeforeFinish,true);
+      assert.equal(finished,false);
+    }
     const merchant=await merchantDone;
-    assert.equal(merchant.vsr.delivery.status,'partial');
+    assert.equal(merchant.vsr.delivery.status,finishBeforeBuyerAbort ? 'delivered' : 'partial');
     const lookup=await fetch(base+response.gates.merchantReceiptUrl);
     const attached=response.gates.attachMerchantReceipt(await lookup.json(),{merchantKey:DEFERRED_MERCHANT.publicKey});
     assert.equal(attached.vsr.delivery.status,'partial');
@@ -360,6 +392,9 @@ test('real deferred SDK abort after first chunk never attests complete delivery'
     const buyer=response.gates.attestDelivery('partial');
     assert.equal(buyer.vsr._vendor.buyer_delivery_observation,'caller_attested');
     assert.equal(buyer.vsr.result.consumed,'unknown');
-    assert.equal(linkReceipts(merchant,buyer,{merchantKey:DEFERRED_MERCHANT.publicKey,agentKey:AGENT_KEYS.publicKey}).complete,true);
+    const pair=linkReceipts(merchant,buyer,{merchantKey:DEFERRED_MERCHANT.publicKey,agentKey:AGENT_KEYS.publicKey});
+    assert.equal(pair.complete,true);
+    assert.equal(pair.warnings.some(w=>w.includes('delivery observations differ')),finishBeforeBuyerAbort);
   } finally {await new Promise(resolve=>server.close(resolve))}
 });
+}

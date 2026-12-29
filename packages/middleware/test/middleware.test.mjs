@@ -214,9 +214,14 @@ test('the member header names all nine members and withholds the query', async (
 });
 
 test('ordinary real Node direct end records local receipt only after finish and preserves HTTP status', async () => {
-  const gates = makeGates();
+  const finished = new Set();
   const envelopes = [];
+  const gates = makeGates({onReceipt: () => {
+    // A direct end() must not sign before the actual Node finish event.
+    assert.equal(finished.size, envelopes.length + 1);
+  }});
   const server = createServer(async (req, res) => {
+    res.once('finish', () => finished.add(req));
     const envelope = await gates.guard(async (_req, response) => {
       response.statusCode = req.url === '/ok' ? 201 : req.url === '/redirect' ? 302 : 503;
       response.end('body');
@@ -365,7 +370,7 @@ test('native returned descriptor publishes known facts but no pre-finish receipt
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('native 8 MiB end with client abort before finish yields one partial local receipt, never delivered', async () => {
+test('native gated stream with client abort before finish yields one partial local receipt, never delivered', async () => {
   let notify;
   const completed = new Promise(resolve => { notify = resolve; });
   const local = [], finalReceipts=new Map();
@@ -375,16 +380,28 @@ test('native 8 MiB end with client abort before finish yields one partial local 
     onReceipt: (receipt,arrival) => { local.push(receipt); finalReceipts.set(arrival.receiptId,receipt); notify(receipt); },
   });
   let path;
-  let finishedAtEnd, finishedEventually = false;
+  let closedBeforeFinish = false, finishedEventually = false;
+  let releaseStream;
+  const streamClosed = new Promise(resolve => { releaseStream = resolve; });
   const server = createServer(async (req, res) => {
     if(req.url.startsWith('/receipt/')){
       const found=finalReceipts.get(req.url.slice('/receipt/'.length));
       res.statusCode=found?200:404;res.end(JSON.stringify(found??{error:'receipt_not_available'}));return;
     }
     res.once('finish', () => { finishedEventually = true; });
+    res.once('close', () => {
+      closedBeforeFinish = !res.writableFinished;
+      releaseStream();
+    });
     await gates.guard(async (_req, response) => {
-      response.end(Buffer.alloc(8 * 1024 * 1024));
-      finishedAtEnd = response.writableFinished;
+      // The next application chunk is deliberately gated until the peer
+      // closes. Unlike a fixed-size end(), this cannot be flushed entirely
+      // into a fast runner's loopback buffer before the abort arrives.
+      response.setHeader('content-length', String(2 * 1024));
+      response.write(Buffer.alloc(1024));
+      await streamClosed;
+      assert.equal(response.writableFinished, false);
+      assert.equal(response.destroyed, true);
     })(req,res);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -400,8 +417,9 @@ test('native 8 MiB end with client abort before finish yields one partial local 
       });
       req.on('error', reject);
     });
+    await streamClosed;
     const receipt = await completed;
-    assert.equal(finishedAtEnd, false, 'end queued bytes, did not finish');
+    assert.equal(closedBeforeFinish, true, 'real socket close occurred before finish');
     assert.equal(finishedEventually, false);
     assert.equal(receipt.vsr.delivery.status, 'partial');
     assert.equal(receipt.vsr.payment.settlement_status, 'settled');
