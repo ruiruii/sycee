@@ -173,4 +173,24 @@ export const ATTEMPT_IDENTITY_VECTORS = Object.freeze([
     expect: 'sha256:c4bcecb277ab12436a60b10bcc7ef02c521d5dad18b07c794e254326f9836d01',
     preimage: 'sycee/attempt/v1|POST|https://api.example.com|/search|q=x402|0x1234567890abcdef1234567890abcdef12345678|USDC|base|0.020000|exact',
   },
+  {
+    label: 'canonical query plus stays plus (holistis/agent-receipt-verify@7dad9c8, positive control)',
+    request: {
+      method: 'POST', origin: 'https://api.example.com', path: '/api/paid/verify-ownership',
+      query: 'q=a+b', payTo: '0x1234567890abcdef1234567890abcdef12345678', asset: 'USDC',
+      network: 'base', amount: '0.010000', scheme: 'exact',
+    },
+    expect: 'sha256:6b4421ee85c392eb5b5fdee057530942ce7a944cde8e7d1386ef2cd14e758a62',
+    preimage: 'sycee/attempt/v1|POST|https://api.example.com|/api/paid/verify-ownership|q=a+b|0x1234567890abcdef1234567890abcdef12345678|USDC|base|0.010000|exact',
+  },
+  {
+    label: 'canonical query percent20 stays distinct (holistis/agent-receipt-verify@7dad9c8, positive control)',
+    request: {
+      method: 'POST', origin: 'https://api.example.com', path: '/api/paid/verify-ownership',
+      query: 'q=a%20b', payTo: '0x1234567890abcdef1234567890abcdef12345678', asset: 'USDC',
+      network: 'base', amount: '0.010000', scheme: 'exact',
+    },
+    expect: 'sha256:d8bbd430caaf05c6b976061b76d77bae9d3727f2ce67866c050b267f5c8b1f81',
+    preimage: 'sycee/attempt/v1|POST|https://api.example.com|/api/paid/verify-ownership|q=a%20b|0x1234567890abcdef1234567890abcdef12345678|USDC|base|0.010000|exact',
+  },
 ]);
