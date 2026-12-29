@@ -132,11 +132,14 @@ async function handle(request, ctx) {
     if (url.pathname === '/v1/verify' && request.method === 'POST') return verifyReceipt(request, ctx);
     if (url.pathname === '/v1/verify') return json(405, { error: 'method_not_allowed' });
     if (url.pathname === '/.well-known/sycee.json' && request.method === 'GET') return wellKnown(ctx, url);
-    if (url.pathname === RESOURCE_PATH) return paid(request, ctx, url);
+    if (url.pathname === RESOURCE_PATH) return await paid(request, ctx, url);
     if (url.pathname === '/v1/agent-receipt' && request.method === 'POST') return agentReceipt(request, ctx);
     if (url.pathname === '/v1/agent-receipt') return json(405, { error: 'method_not_allowed' });
     return json(404, { error: 'not_found' });
   } catch (err) {
+    if (err && err.code === 'presentation_history_unavailable') {
+      return json(503, { error: 'presentation_history_unavailable' });
+    }
     if (err && err.code === 'database_not_initialized') {
       console.error('database_not_initialized');
       return json(503, { error: 'database_not_initialized' });
@@ -254,7 +257,7 @@ async function paid(request, ctx, url) {
 
   const tally = gates.tally();
   ctx.merchant.lastTally = tally;
-  await persistAttempts(ctx, gates.ledger(), nodeReq, envelope);
+  await persistAttempts(ctx, gates.ledger(), nodeReq, envelope, Number(nodeRes.getHeader('x-sycee-redeem-count')));
   if (envelope?.vsr && nodeRes.statusCode === 200) {
     await recordAnchor(ctx, envelope);
   }
@@ -275,19 +278,20 @@ async function recordAnchor(ctx, envelope) {
   }
 }
 
-async function persistAttempts(ctx, rows, nodeReq, envelope) {
+async function persistAttempts(ctx, rows, nodeReq, envelope, redeemCount) {
   const traffic = trafficClass(nodeReq.headers);
   for (const row of rows) {
     const proofHash = typeof row.proof_hash === 'string' ? row.proof_hash : envelope?.vsr?.payment?.proof_hash;
     if (!/^sha256:[0-9a-f]{64}$/.test(String(proofHash ?? ''))) continue;
-    const current = await ctx.store.get(proofHash);
     const settlement = publicSettlement(row, envelope);
     const delivery = row.decision === 'accepted'
       ? (envelope?.vsr?.delivery?.status ?? 'failed')
       : 'none';
     await ctx.store.addAttempt({
       proof_hash: proofHash,
-      redeem_count: current?.count ?? envelope?.vsr?.payment?.redeem_count ?? 1,
+      attempt_identity: row.attempt_identity,
+      presentation: row.presentation,
+      redeem_count: Number.isSafeInteger(redeemCount) && redeemCount > 0 ? redeemCount : (envelope?.vsr?.payment?.redeem_count ?? 1),
       decision: row.decision === 'accepted' ? 'accepted' : 'refused',
       reason: row.reason ?? null,
       settlement,

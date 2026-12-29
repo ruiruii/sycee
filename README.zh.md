@@ -2,15 +2,15 @@
 
 [![CI](https://github.com/ruiruii/sycee/actions/workflows/ci.yml/badge.svg)](https://github.com/ruiruii/sycee/actions/workflows/ci.yml)
 
-**别人证明“送到了”，SYCEE 证明“被用了”。**
+**SYCEE 关联付款、商家交付声明与买方报告的使用情况。**
 
-HTTP `200` 只说明字节到达了，不说明 agent 把它们放进了 prompt、传给了工具，还是压根没留。
+HTTP `200` 只说明服务端报告请求成功，不能独立证明买方收到、接受或使用了内容。
 SYCEE 记录这个差别，并统计同一份付款凭证被兑现了几次。
 
-`SYCEE` 是机器支付上的语义层，不绑定具体协议。它回答两个上游协议至今没有定义的问题：
+`SYCEE` 是机器支付上的语义层，不绑定具体协议。它记录支持对账的两个问题：
 
-1. **付过钱的那份结果，真的被下游用了吗？**
-2. **同一份付款凭证，被兑现了几次？**
+1. **买方运行时是否明确报告结果被使用或弃用？**
+2. **同一份付款凭证被出示了几次（含拒绝）？**
 
 > 我们只记录，不打分。不托管，不碰钱，不做信誉分。
 
@@ -36,7 +36,7 @@ git clone https://github.com/ruiruii/sycee.git
 cd sycee
 npm install
 npm run try                           # 三十秒：三张收据，各查一条规则
-npm test                              # 397 个测试
+npm test                              # 本地测试；实际数量随版本变化
 npm run verify:py                     # 同一批 12 个向量，用 Python 再验一遍
 node examples/bilateral-consumption.mjs
 ```
@@ -87,8 +87,8 @@ WHAT THE BUYER RECORDED
   call 2  consumed=no   consumed_by=[]
 ```
 
-两笔付款、两次交付、两张签名收据——**而商家分不出这两笔的区别**。只有买方的运行时知道
-哪份结果进了 prompt，也只有买方能签这个字。这个签名就是产品本身。
+演示中的两次合成付款凭证、两次模拟交付及对应签名收据——**而商家分不出这两笔的区别**。只有买方的运行时知道
+哪份结果进了 prompt，也只有买方能对此签署声明。签名表示声明归属与完整性，不证明声明内容客观真实。
 
 产品的另一半，是两本账能摆在一起对。买方的条目和卖方的拒绝行共享同一个 identity（§3.1），
 所以一次纠纷只会得到 `match` / `status_disagrees` / `only_buyer` / `only_seller`——永远不是
@@ -107,7 +107,7 @@ WHAT THE BUYER RECORDED
 | x402、MPP、AP2 | agent 怎么付钱 | 标准和 SDK 已有 | — |
 | x402-receipts、Vauban | 付款发生了吗、商家交付了吗 | 生产代码、IETF 草案 | 消费证据 |
 | ERC-8183、VCAP | 评估者判定完成了吗 | 托管 / 裁定层 | 非托管、非评分的证据 |
-| **SYCEE** | **结果被用了吗？兑现了几次？** | **本仓库** | — |
+| **SYCEE** | **买方报告用了吗？凭证出示了几次？** | **本仓库** | — |
 
 HTTP `200` 不会告诉你 agent 有没有把结果：
 
@@ -116,13 +116,13 @@ HTTP `200` 不会告诉你 agent 有没有把结果：
 - 存进工作记忆
 - 给用户看
 
-这个缺口叫**空转消费**（idle spend）：钱花了、字节到了、价值没用上。也是同一份
-`payment_proof` 被拿去兑现多个资源而没人发现的缺口。SYCEE 让这两件事都能被看见。
+这个缺口叫**空转消费**（idle spend）：买方明确报告付费结果未被使用。也是同一份
+`payment_proof` 被拿去兑现多个资源而没人发现的缺口。有相应记录时 SYCEE 可以关联这些证据；缺失保持未知。
 
 ## SYCEE 不是什么
 
 - **不是支付协议**。它站在 x402（或任何支付通道）旁边，记录通道记不了的东西。
-- **不是收据格式的竞争者**。它只给已有格式加两个字段。
+- **不是收据格式的竞争者**。它提供消费声明与凭证出示次数的语义记录。
 - **不是评分系统**。没有信任分、没有信用分、没有黑名单。
 - **不是托管方**。不托管、不转账、不记余额。
 - **不是锚定产品**。NEAR 只是可选时间戳层的一种实现。
@@ -133,9 +133,9 @@ HTTP `200` 不会告诉你 agent 有没有把结果：
 |---|---|---|
 | **L0** | 输出 `payment.proof_hash`、`delivery.status`、`result.consumed`、`payment.redeem_count` | 只有遥测 |
 | **L1** | L0 + 单边签名收据 | 声明，不是证明 |
-| **L2** | 两张已签名收据（一张商家、一张 agent），`proof_hash` 与 `resource_id` 配对成功 | `consumed` 被证实；等级是这一对的判定结果 |
+| **L2** | 两张已签名收据（一张商家、一张 agent），`proof_hash` 与 `resource_id` 配对成功 | 买方声明与商家记录可配对验证；不是客观消费证明，等级是这一对的判定结果 |
 
-两个区别。第一，商家可以说 `delivered`，但**必须**说 `consumed: unknown`（除非结果块已联签）；
+两个区别。第一，商家可以说 `delivered`，但**必须**说 `consumed: unknown`；
 商家单独签 `consumed: yes` 是在声明它观测不到的事。第二，**L2 是对一对收据的判定，不是一个字段**：
 单张信封写 `completeness: bilateral` 仍然只到 L1——因为对方那张可能不存在、可能没签名、也可能
 描述的是另一次尝试。`linkReceipts()` 只有在两边都验过、且角色不同时才返回 `level: 'L2'`。
@@ -163,7 +163,7 @@ npm run matrix       # 12 个判定打成一页
 
 值得读两遍的是另一组数：同一份报告在（当时那）25 个文件里植入了 21 个看似合理的错误，
 **15 个照样全过**。一套抓不住错误实现的向量集，等于没被测过——而这是我们目前
-唯一一次来自外部的这种测量。
+该历史版本记录的外部测量；不代表当前所有独立复现或采用情况。
 
 ## 仓库里有什么
 
@@ -189,7 +189,7 @@ docs/observations.md          别的实现的实际情况，按日期+行号记�
 ## 接入方式
 
 **商家侧。** `createGates` 包住一个 handler：发 402 挑战、按 `proof_hash` 统计兑现次数、
-附上签名收据。
+在响应头尚未发送时附上签名收据。
 
 ```js
 import { createGates, memoryStore } from '@sycee/middleware';
@@ -205,12 +205,18 @@ const gates = createGates({
 app.get('/search', gates.guard(async () => ({ status: 200, body: { ok: true } })));
 ```
 
+普通 Node/Express handler 已发送响应头时不能再添加收据头；异步流式完成可使用 `onReceipt(envelope)` 回调取得本地签名证据，不保证买方收到了该头。
+
+持久化存储需要原子 `nextPresentation(attemptId)`。D1 迁移前必须停止旧版本写入，执行 0002；旧记录缺少身份或序号时拒绝分配，需明确批准历史归档/核对及新账本周期。这是本地兼容性修改，未部署。
+
 **Agent 侧。** `createSpend` 包住 `fetch`，拿到商家收据，并让运行时声明结果被怎么处理了。
 
 ```js
 const res = await spend.fetch('https://api.example/search?q=ai');
 const receipt = res.gates.consumedBy('task_4829');   // 或 .notConsumed()
 ```
+
+默认 `scope` 和 `wrapTool` 不推断消费；只有运行时能明确报告时才调用 `consumedBy` / `notConsumed`，或明确选择旧的任务级推断规则（`{assumeUnknown:false}` / `{assumeConsumed:true}`）。任务完成本身不是消费证据。
 
 **校验。** 两边都不需要对方，也不需要联网：
 
@@ -261,8 +267,7 @@ SYCEE 是叠加，不是竞争。
 | Predge | GitHub issue | [erc8004-outcome-validator#13](https://github.com/predgeAI/erc8004-outcome-validator/issues/13) — open |
 | Brave `bx402` | GitHub issue | [bx402#141](https://github.com/brave/bx402/issues/141) — open |
 
-一个值得点明的期限：Vauban 的 `draft-vauban-x402-stark-receipts` 在 **2026-11-26** 到期，
-`consumed` 语义需要在那之前有至少一个采纳方，否则相邻字段会被别人先定义。
+这些是历史讨论入口，不能把提案或讨论等同于正式采纳。
 
 别的实现究竟怎么做的——按日期读的快照、带行号的引用，包括对我们不利的那一条——记在
 [docs/observations.md](./docs/observations.md)。
@@ -270,7 +275,7 @@ SYCEE 是叠加，不是竞争。
 ## 托管证据服务
 
 本仓库的包永久免费、Apache-2.0。另有一个托管服务，替客户保存已签名收据的第三方副本、
-按需锚定。它在试点中，**不在本仓库实现**，不托管资金。哪些是开源的、哪些是商业层、
+按需锚定。仓库描述的是拟议托管方案，**不在本仓库实现**；本仓库不能证实已投入商用或已有付费试点，也不托管资金。哪些是开源的、哪些是商业层、
 试点覆盖什么：[docs/hosted-service.md](./docs/hosted-service.md)。
 
 ## 路线图

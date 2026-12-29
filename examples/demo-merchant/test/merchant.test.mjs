@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { buildVSR, generateKeyPair, signVSR, verifyVSR } from '@sycee/core';
+import { buildVSR, generateKeyPair, signVSR, verifyClaim, verifyVSR } from '@sycee/core';
 import { createSpend, linkReceipts } from '@sycee/agent-sdk';
 import { MIGRATION_SQL } from '../src/schema.mjs';
 import { d1Store, memoryStore } from '../src/store.mjs';
@@ -233,12 +233,16 @@ test('a replay is refused and redeem_count becomes 2, including the refusal', as
   });
   assert.equal(replay.status, 402);
   const replayBody = await replay.json();
-  assert.equal(replayBody.reason, 'duplicate_payment');
+  assert.equal(replayBody.reason, 'replay_already_settled');
+  assert.equal(replayBody.refusal_receipt.refusal.settlement, 'settled');
+  assert.equal(replayBody.refusal_receipt.refusal.final, true);
+  assert.equal(replayBody.refusal_receipt.refusal.presentation, 2, 'new factory must not reset identity ordinal');
+  assert.equal((await merchant.store.get(proofHash)).settlement, 'settled', 'replay cannot downgrade prior settled proof');
   assert.equal(replay.headers.get('x-sycee-proof-hash'), proofHash);
   assert.ok(replay.headers.get('payment-required'));
   const responseHeader = decodeJsonHeader(replay.headers.get('payment-response'));
   assert.equal(responseHeader.success, false);
-  assert.equal(responseHeader.errorReason, 'duplicate_payment');
+  assert.equal(responseHeader.errorReason, 'replay_already_settled');
 
   const evidence = await (await get(merchant, '/evidence.json')).json();
   assert.equal(evidence.decisions.accepted, 1);
@@ -246,8 +250,8 @@ test('a replay is refused and redeem_count becomes 2, including the refusal', as
   assert.equal(evidence.redeem_count.eq1, 0);
   assert.equal(evidence.redeem_count.gt1, 1);
   assert.equal(evidence.redeem_count.max, 2);
-  assert.equal(evidence.settlement.settled, 1);
-  assert.equal(evidence.settlement.absent, 1);
+  assert.equal(evidence.settlement.settled, 2);
+  assert.equal(evidence.settlement.absent, 0);
   assert.equal(evidence.traffic.self_test, 2);
   assert.equal(evidence.traffic.external, 0);
   assert.equal(evidence.recent[0].redeem_count, 2);
@@ -297,9 +301,39 @@ test('verify failure does not settle or fetch the block', async () => {
   });
   const res = await get(merchant, '/v1/base/tip', { 'payment-signature': paymentHeader().header });
   assert.equal(res.status, 402);
-  assert.equal((await res.json()).reason, 'insufficient_funds');
+  const body = await res.json();
+  assert.equal(body.reason, 'insufficient_funds');
+  assert.equal(body.refusal_receipt.refusal.settlement, 'not_submitted');
+  assert.equal(body.refusal_receipt.refusal.final, true);
+  assert.equal((await merchant.store.get(res.headers.get('x-sycee-proof-hash'))).settlement, 'absent');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url.endsWith('/verify'), true);
+});
+
+test('an unavailable settlement response is signed as unknown and not stored as absent', async () => {
+  const { merchant, calls } = await boot({}, {
+    settle: () => { throw new DOMException('No settlement response', 'TimeoutError'); },
+  });
+  const paid = paymentHeader();
+  const res = await get(merchant, '/v1/base/tip', { 'payment-signature': paid.header });
+  assert.equal(res.status, 402);
+  const { refusal_receipt: claim } = await res.json();
+  assert.equal(claim.refusal.reason, 'facilitator_timeout');
+  assert.equal(claim.refusal.settlement, 'unknown');
+  assert.equal(claim.refusal.final, false);
+  const check = verifyClaim(claim, { signingPublicKey: merchant.publicKey, payTo: PAY_TO });
+  assert.equal(check.valid, true, check.errors.join('; '));
+  assert.equal((await merchant.store.get(res.headers.get('x-sycee-proof-hash'))).settlement, null);
+  const { attempts } = await merchant.store.dump();
+  assert.equal(attempts[0].settlement, 'in_flight', 'the demo reports unresolved attempts in the in_flight bucket');
+  const repeated = await get(merchant, '/v1/base/tip', { 'payment-signature': paid.header });
+  const repeatClaim = (await repeated.json()).refusal_receipt;
+  assert.equal(repeatClaim.refusal.reason, 'could_not_compare');
+  assert.equal(repeatClaim.refusal.settlement, 'unknown');
+  assert.equal(repeatClaim.refusal.final, false);
+  assert.equal(repeatClaim.refusal.presentation, 2);
+  assert.equal((await merchant.store.get(res.headers.get('x-sycee-proof-hash'))).settlement, null);
+  assert.equal(calls.filter(call => call.url.endsWith('/settle')).length, 1, 'no second settle');
 });
 
 test('a failed block read does not settle', async () => {
@@ -769,4 +803,36 @@ test('mainnet NEAR and a receipt-signing key in the NEAR slot do not anchor and 
   assert.equal(still.status, 200);
   const skipped = await (await get(collided.merchant, '/receipts.json')).json();
   assert.equal(skipped.receipts[0].anchor.reason, 'near_key_malformed');
+});
+
+test('overlapping same proof uses distinct arrival ordinals and redemption counts, with no second settle', async () => {
+  let entered;
+  let release;
+  const inSettle = new Promise(resolve => { entered = resolve; });
+  const finishSettle = new Promise(resolve => { release = resolve; });
+  const { merchant, calls } = await boot({}, {
+    settle: async () => {
+      entered();
+      await finishSettle;
+      return { success: true, transaction: `0x${'cd'.repeat(32)}` };
+    },
+  });
+  const paid = paymentHeader();
+  const firstPromise = get(merchant, '/v1/base/tip', { 'payment-signature': paid.header });
+  await inSettle;
+  const replay = await get(merchant, '/v1/base/tip', { 'payment-signature': paid.header });
+  const claim = (await replay.json()).refusal_receipt;
+  assert.equal(claim.refusal.settlement, 'unknown');
+  assert.equal(claim.refusal.final, false);
+  assert.equal(replay.headers.get('x-sycee-redeem-count'), '2');
+  release();
+  const first = await firstPromise;
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('x-sycee-redeem-count'), '1');
+  const rows = (await merchant.store.dump()).attempts.sort((a, b) => a.presentation - b.presentation);
+  assert.deepEqual(rows.map(row => [row.presentation, row.redeem_count, row.decision]), [
+    [1, 1, 'accepted'], [2, 2, 'refused'],
+  ]);
+  assert.equal(rows[0].attempt_identity, rows[1].attempt_identity);
+  assert.equal(calls.filter(call => call.url.endsWith('/settle')).length, 1);
 });

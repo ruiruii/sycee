@@ -1,11 +1,9 @@
 /**
  * @sycee/agent-sdk — buyer-side (agent runtime) reference implementation.
  *
- * Two things only the buyer runtime can know:
- *   1. whether the paid result was actually referenced downstream  -> result.consumed
- *   2. how fresh the result was when it was used                   -> result.freshness_s
- *
- * The seller cannot observe either. This SDK instruments them and co-signs.
+ * Buyer-side claims about downstream use and freshness. The seller cannot
+ * infer them from delivery. The buyer signs its own report; the signature is
+ * not independent proof of the underlying use.
  */
 
 import { buildVSR, sha256, canonicalJSON, signVSR, toSpanAttributes, verifyVSR, nowISO, SCHEMA_VERSION, attemptIdentity, SIGNATURE_TRUST } from '@sycee/core';
@@ -151,7 +149,7 @@ export function createSpend(config) {
    * @param {string} url
    * @param {RequestInit} [init]
    */
-  async function spendFetch(url, init = {}) {
+  async function fetchWithEntry(url, init = {}, onEntry) {
     const method = (init.method ?? 'GET').toUpperCase();
     let res = await fetchImpl(url, init);
 
@@ -225,9 +223,21 @@ export function createSpend(config) {
       consumedAt: null,
     };
     ledger.push(entry);
+    onEntry?.(entry);
 
     Object.defineProperty(res, 'gates', { value: makeHandle(entry), enumerable: false });
     return res;
+  }
+
+  function spendFetch(url, init = {}) {
+    return fetchWithEntry(url, init);
+  }
+
+  // Ownership is attached to this invocation's fetch callback, not the task ID
+  // or a slice of the shared ledger. Concurrent/nested invocations (including
+  // identical task IDs) and direct fetch calls may complete in any order.
+  function invocationFetch(entries) {
+    return (url, init) => fetchWithEntry(url, init, (entry) => entries.push(entry));
   }
 
   function makeHandle(entry) {
@@ -293,35 +303,41 @@ export function createSpend(config) {
   }
 
   /**
-   * Run a task scope. Paid results fetched inside the scope and never marked
-   * consumed are finally recorded as `consumed = no` (idle spend),
-   * unless `assumeUnknown` is set.
+   * Run a task scope. Unmarked results are unknown by default. A caller who
+   * can attest complete observation of all downstream use may explicitly set
+   * `assumeUnknown: false` to report unmarked successful deliveries as idle
+   * spend. Direct fetches and still-unfinished fetches are not included.
    */
-  async function scope(taskId, fn, { assumeUnknown = false } = {}) {
-    const before = ledger.length;
-    const out = await fn(spendFetch, taskId);
-    for (let i = before; i < ledger.length; i++) {
-      const entry = ledger[i];
-      if (entry.consumed === 'unknown' && !assumeUnknown) {
-        entry.consumed = 'no';
-        receipt(entry);
+  async function scope(taskId, fn, { assumeUnknown = true } = {}) {
+    const entries = [];
+    const out = await fn(invocationFetch(entries), taskId);
+    if (assumeUnknown === false) {
+      for (const entry of entries) {
+        if (entry.deliveryStatus === 'delivered' && entry.consumed === 'unknown') {
+          entry.consumed = 'no';
+          receipt(entry);
+        }
       }
     }
     return out;
   }
 
-  /** Wrap a tool function so every paid call inside it is attributed to `taskId`. */
-  function wrapTool(taskId, fn) {
+  /**
+   * Wrap a tool invocation. A successful call is not evidence that its result
+   * was used, so the default leaves unmarked results unknown. A caller who
+   * can attest that every successfully delivered result is referenced by this
+   * task may explicitly opt in with `{ assumeConsumed: true }`. Failed and
+   * unfinished deliveries remain unknown; explicit handles take precedence.
+   */
+  function wrapTool(taskId, fn, { assumeConsumed = false } = {}) {
     return async (...args) => {
-      const before = ledger.length;
-      const out = await fn(spendFetch, ...args);
-      for (let i = before; i < ledger.length; i++) {
-        const entry = ledger[i];
-        if (entry.consumed === 'unknown') {
-          entry.consumedBy = [taskId];
-          entry.consumed = 'yes';
-          entry.consumedAt = nowISO();
-          receipt(entry);
+      const entries = [];
+      const out = await fn(invocationFetch(entries), ...args);
+      if (assumeConsumed === true) {
+        for (const entry of entries) {
+          if (entry.deliveryStatus === 'delivered' && entry.consumed === 'unknown') {
+            makeHandle(entry).consumedBy(taskId);
+          }
         }
       }
       return out;

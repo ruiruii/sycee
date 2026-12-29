@@ -109,3 +109,134 @@ test('a failed retry is recorded as failed delivery, not as success', async () =
   const [envelope] = spend.receipts();
   assert.equal(envelope.vsr.delivery.status, 'failed');
 });
+
+// Explicit barriers make the interleavings reproducible without sleeps or an
+// external payment rail. The two calls can share a proof and task ID without
+// sharing ownership of their individual buyer-side evidence entries.
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+function concurrentSpend({ beforeDelivery = async () => {}, status = () => 200 } = {}) {
+  return createSpend({
+    agentId: 'test:agent',
+    ...AGENT_KEYS,
+    pay: async () => 'same-proof',
+    fetchImpl: async (url, init) => {
+      if (!new Headers(init?.headers).has('payment-signature')) {
+        return response({ status: 402 });
+      }
+      await beforeDelivery(url);
+      return response({ status: status(url) });
+    },
+  });
+}
+
+const paidUrl = (name) => `https://example.test/${name}`;
+const entryFor = (spend, name) => spend.ledger.find((entry) => entry.url === paidUrl(name));
+
+test('concurrent wrapped invocations, even with the same task ID, cannot attest each other', async () => {
+  const spend = concurrentSpend();
+  const aFetched = deferred();
+  const bFetched = deferred();
+  const releaseB = deferred();
+  const a = spend.wrapTool('same-task', async (fetchPaid) => {
+    await fetchPaid(paidUrl('a'));
+    aFetched.resolve();
+    await bFetched.promise;
+  }, { assumeConsumed: true })();
+  await aFetched.promise;
+  const b = spend.wrapTool('same-task', async (fetchPaid) => {
+    await fetchPaid(paidUrl('b'));
+    bFetched.resolve();
+    await releaseB.promise;
+  })();
+  await a;
+  assert.equal(entryFor(spend, 'a').consumed, 'yes');
+  assert.deepEqual(entryFor(spend, 'a').consumedBy, ['same-task']);
+  assert.equal(entryFor(spend, 'b').consumed, 'unknown');
+  assert.deepEqual(entryFor(spend, 'b').consumedBy, []);
+  releaseB.resolve();
+  await b;
+  assert.equal(entryFor(spend, 'b').consumed, 'unknown');
+});
+
+test('scope closes only its owned entries, leaving another active scope and direct fetch unknown', async () => {
+  const spend = concurrentSpend();
+  const aFetched = deferred();
+  const bFetched = deferred();
+  const releaseB = deferred();
+  const a = spend.scope('a', async (fetchPaid) => {
+    await fetchPaid(paidUrl('a'));
+    aFetched.resolve();
+    await bFetched.promise;
+  }, { assumeUnknown: false });
+  await aFetched.promise;
+  await spend.fetch(paidUrl('direct'));
+  const b = spend.scope('b', async (fetchPaid) => {
+    const res = await fetchPaid(paidUrl('b'));
+    bFetched.resolve();
+    await releaseB.promise;
+    res.gates.consumedBy('b');
+  });
+  await a;
+  assert.equal(entryFor(spend, 'a').consumed, 'no');
+  assert.equal(entryFor(spend, 'b').consumed, 'unknown');
+  assert.equal(entryFor(spend, 'direct').consumed, 'unknown');
+  releaseB.resolve();
+  await b;
+  assert.equal(entryFor(spend, 'b').consumed, 'yes');
+  assert.deepEqual(entryFor(spend, 'b').consumedBy, ['b']);
+});
+
+test('wrapTool does not infer consumption without explicit opt-in, and preserves manual reports', async () => {
+  const spend = concurrentSpend();
+  await spend.wrapTool('task', async (fetchPaid) => {
+    await fetchPaid(paidUrl('unmarked'));
+    const res = await fetchPaid(paidUrl('explicit'));
+    res.gates.consumedBy('manual-task');
+  })();
+  assert.equal(entryFor(spend, 'unmarked').consumed, 'unknown');
+  assert.equal(entryFor(spend, 'explicit').consumed, 'yes');
+  assert.deepEqual(entryFor(spend, 'explicit').consumedBy, ['manual-task']);
+});
+
+test('wrapTool opt-in cannot override explicit discard or claim failed delivery was used', async () => {
+  const spend = concurrentSpend({ status: (url) => url.endsWith('/fail') ? 500 : 200 });
+  await spend.wrapTool('task', async (fetchPaid) => {
+    const res = await fetchPaid(paidUrl('discard'));
+    res.gates.notConsumed();
+    await fetchPaid(paidUrl('fail'));
+    await fetchPaid(paidUrl('used'));
+  }, { assumeConsumed: true })();
+  assert.equal(entryFor(spend, 'discard').consumed, 'no');
+  assert.equal(entryFor(spend, 'fail').consumed, 'unknown');
+  assert.equal(entryFor(spend, 'used').consumed, 'yes');
+});
+
+test('a failed or unfinished tool invocation never implicitly attests use', async () => {
+  const lateDelivery = deferred();
+  const spend = concurrentSpend({ beforeDelivery: (url) => url.endsWith('/late') ? lateDelivery.promise : undefined });
+  await assert.rejects(spend.wrapTool('task', async (fetchPaid) => {
+    await fetchPaid(paidUrl('throw'));
+    throw new Error('tool failed');
+  }, { assumeConsumed: true })(), /tool failed/);
+  assert.equal(entryFor(spend, 'throw').consumed, 'unknown');
+  let late;
+  await spend.wrapTool('task', async (fetchPaid) => {
+    late = fetchPaid(paidUrl('late'));
+  }, { assumeConsumed: true })();
+  lateDelivery.resolve();
+  await late;
+  assert.equal(entryFor(spend, 'late').consumed, 'unknown');
+});
+
+test('scope preserves unknown by default when marking completeness is not guaranteed', async () => {
+  const spend = concurrentSpend();
+  await spend.scope('task', async (fetchPaid) => {
+    await fetchPaid(paidUrl('unmarked'));
+  });
+  assert.equal(entryFor(spend, 'unmarked').consumed, 'unknown');
+});

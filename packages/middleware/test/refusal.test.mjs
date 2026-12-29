@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { generateKeyPair, verifyClaim, attemptIdentity, canonicalJSON, refusalLedger } from '@sycee/core';
+import { generateKeyPair, verifyClaim, attemptIdentity, canonicalJSON, refusalLedger, sha256 } from '@sycee/core';
 import { createGates, memoryStore } from '../src/index.mjs';
 
 const KEYS = generateKeyPair();
@@ -104,6 +104,8 @@ test('a verifier that throws is recorded as a refusal instead of escaping as a 5
   assert.equal(res.state.statusCode, 402);
   const [row] = gates.refusals();
   assert.equal(row.reason, 'internal_error');
+  assert.equal(row.settlement, 'unknown');
+  assert.equal(row.final, false);
   assert.equal(row.evidence_class, 'issuer_asserted', 'a server failure proves nothing to the buyer');
 });
 
@@ -134,6 +136,24 @@ test('a verifier that threw leaves settlement unrecorded, so a replay is fail-cl
   assert.equal(rows[0].reason, 'internal_error', 'the crash itself is a refusal, not a 500');
   assert.equal(rows[1].reason, 'could_not_compare', 'the replay cannot be compared, so it must not be accepted');
   assert.equal(rows[1].settlement, 'unknown');
+  assert.equal(rows[1].final, false);
+});
+
+test('an ambiguous verifier failure does not overwrite a previous settlement observation', async () => {
+  const gates = makeGates({
+    verifyPayment: async () => ({ ok: false, reason: 'facilitator_timeout' }),
+  });
+  const proof = 'unresolved-observation';
+  const hash = sha256(proof);
+  await gates.store.incr(hash, 'resource');
+  await gates.store.recordSettlement(hash, 'settled');
+  const res = fakeResponse();
+  await gates.guard(async () => assert.fail('refused request ran the handler'))(
+    req({ 'payment-signature': proof }), res,
+  );
+  assert.equal(res.state.statusCode, 402);
+  assert.equal(JSON.parse(res.state.body).refusal_receipt.refusal.settlement, 'unknown');
+  assert.equal((await gates.store.get(hash)).settlement, 'settled');
 });
 
 test('an unrecognised verifier reason is recorded at the weakest class, not dropped', async () => {
@@ -370,4 +390,55 @@ test('the ledger refuses to record a second, contradictory verdict on one attemp
   assert.equal(led.rows().length, 1);
   assert.equal(led.conflicts().length, 1);
   void canonicalJSON;
+});
+
+test('a non-submission refusal on a repeat does not overwrite previous proof settlement', async () => {
+  const gates = makeGates({
+    verifyPayment: async () => ({ ok: false, reason: 'commercial_refusal', settlement: 'not_submitted' }),
+  });
+  const proof = 'first-settlement-unknown';
+  const hash = sha256(proof);
+  await gates.store.incr(hash, 'resource');
+  const res = fakeResponse();
+  await gates.guard(async () => assert.fail('refused request ran handler'))(
+    req({ 'payment-signature': proof }), res,
+  );
+  assert.equal(JSON.parse(res.state.body).refusal_receipt.refusal.settlement, 'not_submitted');
+  assert.equal((await gates.store.get(hash)).settlement, null, 'unknown first settlement stays unknown');
+});
+
+test('presentation ordinals survive new middleware instances sharing the same store, even with different proofs', async () => {
+  const store = memoryStore();
+  const first = makeGates({ store, verifyPayment: async () => ({ ok: false, reason: 'commercial_refusal' }) });
+  const second = makeGates({ store, verifyPayment: async () => ({ ok: false, reason: 'commercial_refusal' }) });
+  const r1 = fakeResponse();
+  const r2 = fakeResponse();
+  await first.guard(async () => assert.fail())(req({ 'payment-signature': 'proof-a' }), r1);
+  await second.guard(async () => assert.fail())(req({ 'payment-signature': 'proof-b' }), r2);
+  const row1 = JSON.parse(r1.state.body).refusal_receipt.refusal;
+  const row2 = JSON.parse(r2.state.body).refusal_receipt.refusal;
+  assert.equal(row1.attempt_identity, row2.attempt_identity);
+  assert.deepEqual([row1.presentation, row2.presentation], [1, 2]);
+});
+
+test('concurrent presentations reserve ordinals in ingress order, not completion order', async () => {
+  const store = memoryStore();
+  let entered;
+  let finish;
+  const enteredFirst = new Promise(resolve => { entered = resolve; });
+  const releaseFirst = new Promise(resolve => { finish = resolve; });
+  const gates = makeGates({ store, verifyPayment: async proof => {
+    if (proof === 'a') { entered(); await releaseFirst; }
+    return { ok: false, reason: 'commercial_refusal' };
+  } });
+  const handler = gates.guard(async () => assert.fail());
+  const a = fakeResponse();
+  const b = fakeResponse();
+  const first = handler(req({ 'payment-signature': 'a' }), a);
+  await enteredFirst;
+  await handler(req({ 'payment-signature': 'b' }), b);
+  finish();
+  await first;
+  assert.equal(JSON.parse(a.state.body).refusal_receipt.refusal.presentation, 1);
+  assert.equal(JSON.parse(b.state.body).refusal_receipt.refusal.presentation, 2);
 });

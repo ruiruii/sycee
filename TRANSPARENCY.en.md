@@ -5,7 +5,7 @@
 >
 > This document states what we measure, what we cannot measure, and what happens when we get a call wrong. It is part of gates-probe's credibility and is versioned alongside the method.
 
-**Current method version: `v1.1`** — the version is written into every report so the time series stays comparable.
+**Current method version: `v1.2`** — the version is written into every report so the time series stays comparable.
 
 ---
 
@@ -27,8 +27,8 @@ So four rules apply to us as well:
 | Item | Method |
 |---|---|
 | Evidence surface | Probe each endpoint for `/v2/ledger`, `/v2/pubkey`, `/v1/receipt-key` (authority layer additionally `/supported`, `/health`) |
-| Threshold for "exists" | **2xx AND a JSON body.** HTML landing pages and error pages are never counted — this is what prevents a page that merely *looks* like a ledger from being scored as real attestation |
-| Reachability | Any HTTP response (including 404) from any probed path counts as reachable; only total silence is unreachable — so a live endpoint that simply does not attest is not misreported as down |
+| Threshold for "exists" | **2xx and parseable JSON** qualifies only a candidate surface; schema, signatures and evidence validity require separate checks |
+| Reachability | Any HTTP response (including 404) counts as observed. No response is not proof of global downtime; a response is not proof of settlement availability |
 | Ledger depth | Seven predicates: `hashIntegrity`, `chainContinuity`, `keyring.historyAware`, `contentBinding`, `settlementLinkage`, `redeemCountDerivable`, `settlementTrivalued` |
 | Content binding | Count and distribution of entries whose `dataHash === sha256("{}")` — a signature over an empty object is *evidentially empty* |
 | Data source | Unauthenticated requests to public endpoints. We require no internal access and custody no assets |
@@ -42,7 +42,7 @@ Published honestly, because **selectively publishing only what we can prove is i
 | # | Blind spot | Consequence |
 |---|---|---|
 | 1 | **Only publicly exposed surfaces are measured** | `no-evidence` means no surface of the kind we define was exposed. It does **not** mean the party keeps no internal records |
-| 2 | **The seller population is bounded by the discovery directories** | Our endpoint pool comes from the public Circle / CDP directories. Endpoints not listed are invisible to us — there is **coverage bias**: 77 is a lower bound, not the full set |
+| 2 | **The seller population is bounded by the discovery directories** | Our endpoint pool comes from the public Circle / CDP directories. One response per source with no pagination or resource deduplication causes coverage bias; these are sample counts, not a market-size estimate |
 | 3 | **One snapshot per week** | Transient states and intermittent failures are missed |
 | 4 | **Reachability depends on runner geography** | Unreachable from a GitHub-hosted runner ≠ unreachable globally, and vice versa |
 | 5 | **The signed-receipt form is assessed more shallowly** | Ledgers get the full seven predicates; the receipt form needs sample receipts or format documentation for deep assessment (e.g. bsvkey: 6 of 7 dimensions unverified — stated plainly, not hidden) |
@@ -50,7 +50,7 @@ Published honestly, because **selectively publishing only what we can prove is i
 | 7 | **No identity or attribution judgement** | We judge endpoint behaviour, not who operates it or whether they are trustworthy |
 | 8 | **No composite score, trust rating, or certification mark** | We publish per-predicate measurements of public evidence surfaces. We do not produce a composite score, a trust rating, or a certification mark, and we are not selling scores. |
 
-> Item 2 matters most. **"3% coverage" means 3% of what we can see.** The true ecosystem may be larger, which would make real coverage even lower. We will not blur this to make the narrative tidier.
+> Item 2 matters most. A coverage percentage means **candidate surfaces within the sample**. Neither the total population nor the direction of bias is established. We will not blur this to make the narrative tidier.
 
 ---
 
@@ -79,13 +79,15 @@ Published honestly, because **selectively publishing only what we can prove is i
 | `v1.0` | Two-layer census (authority + seller), seven predicates, HTML false-positive rejection | baseline |
 | `v1.1` | ① verdicts must publish supporting measurements (new report §4.1) ② unsupported verdicts marked `unsubstantiated` ③ machine-readable `reports/w1.json` added ④ method version and reproducibility declaration placed **before** any conclusion | **Verdict values themselves are unchanged** — comparability unaffected |
 
+| `v1.2` | Bound candidate-surface, catalog and response claims; enforce 2xx and no automatic redirects in new scans; separate scan and interpretation versions | Preserve historic raw data; do not mix different scan methods |
+
 **Rule:** if a future method change alters what a verdict *means*, we mark the break explicitly in the report and **do not mix verdicts from different method versions into a single trend line.**
 
 ---
 
 ## 6. Correction log
 
-_(None yet. Corrections will be recorded here in reverse chronological order: date · endpoint · original verdict · corrected verdict · reason · how it was re-examined.)_
+- For the 2026-12-28 snapshot, the initial report incorrectly called 94 sampled endpoints online, 150 returned catalog rows active listings, and missing candidate surfaces absent evidence. Corrected using the frozen raw: 90/94 had an HTTP response, 150 returned non-paginated/non-deduplicated rows, one receipt-key candidate surface. No rescan or raw-response changes. [Original report](https://github.com/ruiruii/sycee/blob/93b9dc5a75c44f231e548258e693c68057ac10e5/reports/w1.md).
 
 ---
 

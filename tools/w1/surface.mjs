@@ -2,18 +2,19 @@
 /**
  * w1-surface — classify an origin's evidence-layer posture.
  *
- * SYCEE judges the *evidence layer*: who publishes durable, verifiable
- * attestation of settlement, and who merely settles without attesting.
+ * SYCEE samples candidate public evidence surfaces. A path response does not
+ * establish that settlement occurs, that a receipt signature verifies, or
+ * that unobserved evidence is absent.
  *
  * This module probes a small set of candidate "surfaces" per origin and
  * classifies the posture:
  *
- *   attestation-ledger  — a hash-chained ledger is readable (automaton /v2/ledger)
- *   signed-receipt      — a signed delivery-receipt key document is published
+ *   attestation-ledger  — candidate ledger JSON at /v2/ledger
+ *   signed-receipt      — candidate key JSON at /v1/receipt-key
  *                         (bsvkey-style /v1/receipt-key)
- *   settlement-only     — reachable x402 facilitator, but no durable attestation
- *                         surface (settles, does not attest)
- *   no-evidence         — reachable, but exposes none of the above
+ *   settlement-only     — authority sample with an HTTP response, but no ledger
+ *                         or receipt-key surface detected
+ *   no-evidence         — HTTP response, but no checked evidence path detected
  *   unreachable         — could not connect at all
  *
  * It is intentionally schema-agnostic: it does not assume any one ledger
@@ -43,8 +44,8 @@ async function timedGet(fetchImpl, url, timeoutMs) {
     } catch {
       /* non-JSON body (HTML landing page, plain text, etc.) */
     }
-    const ok = r.status >= 200 && r.status < 400;
-    const responded = r.status > 0; // any HTTP response (incl. 404) means the host is alive
+    const ok = r.status >= 200 && r.status < 300;
+    const responded = r.status > 0; // HTTP response observed, including errors
     // A surface "exists" only if it returns a 2xx *JSON* document — an HTML
     // landing/error page at a guessed path must not be counted as evidence.
     return { ok, isJson, present: ok && isJson, responded, status: r.status };
@@ -78,8 +79,8 @@ export async function probeSurfaces(origin, fetchImpl = globalThis.fetch, opts =
   const receiptPresent = surfaces.receiptKey?.present;
   const facilitatorPresent = surfaces.facilitatorSupported?.present || surfaces.facilitatorHealth?.present;
   // "reachable" = we got an HTTP response from at least one probed surface.
-  // A host that answers 404 to every evidence path is alive but exposes
-  // nothing; a host that answers nothing at all is genuinely unreachable.
+  // A host that answers 404 to every evidence path returned HTTP, but no
+  // evidence was detected there. No response is not proof of global downtime.
   const reachable = Object.values(surfaces).some((s) => s.responded);
 
   let posture;
@@ -94,9 +95,9 @@ export async function probeSurfaces(origin, fetchImpl = globalThis.fetch, opts =
 }
 
 export const POSTURE_LABEL = {
-  'attestation-ledger': '哈希链账本（持久可验证存证）',
-  'signed-receipt': '签名回执 + 密钥文档',
-  'settlement-only': '仅结算（不存证）',
-  'no-evidence': '可达但无证据面',
-  unreachable: '不可达',
+  'attestation-ledger': '账本候选面（JSON）',
+  'signed-receipt': '回执密钥候选面（JSON）',
+  'settlement-only': '权威层已响应，所查证据面未检出',
+  'no-evidence': '已响应，所查证据面未检出',
+  unreachable: '所查路径均无 HTTP 响应',
 };

@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import {
   createGates,
@@ -210,4 +211,117 @@ test('the member header names all nine members and withholds the query', async (
     assert.match(published[name], /^sha256:[0-9a-f]{64}$/, `${name} is published as a digest`);
   }
   assert.equal(published.query, null, 'the query is withheld: it can carry a credential');
+});
+
+test('ordinary real Node direct end attaches a receipt before sending and records actual HTTP status', async () => {
+  const gates = makeGates();
+  const envelopes = [];
+  const server = createServer(async (req, res) => {
+    const envelope = await gates.guard(async (_req, response) => {
+      response.statusCode = req.url === '/ok' ? 201 : req.url === '/redirect' ? 302 : 503;
+      response.end('body');
+    })(req, res);
+    envelopes.push(envelope);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    for (const [path, status, delivery] of [['/ok', 201, 'delivered'], ['/redirect', 302, 'failed'], ['/error', 503, 'failed']]) {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        headers: { 'payment-signature': 'test-proof' }, redirect: 'manual',
+      });
+      assert.equal(res.status, status);
+      assert.equal(await res.text(), 'body');
+      const receipt = JSON.parse(Buffer.from(res.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'));
+      assert.equal(receipt.vsr.delivery.status, delivery);
+      assert.equal(receipt.vsr.result.consumed, 'unknown');
+    }
+    assert.deepEqual(envelopes.map(e => e.vsr.delivery.status), ['delivered', 'failed', 'failed']);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('streamed response never writes receipt headers after writeHead and preserves committed error status', async () => {
+  const gates = makeGates();
+  let observed;
+  const server = createServer(async (req, res) => {
+    observed = await gates.guard(async (_req, response) => {
+      response.writeHead(503, { 'content-type': 'text/plain' });
+      response.write('first');
+      response.statusCode = 200; // does not change the already committed 503
+      response.end('second');
+    })(req, res);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/stream`, {
+      headers: { 'payment-signature': 'stream-proof' },
+    });
+    assert.equal(res.status, 503);
+    assert.equal(await res.text(), 'firstsecond');
+    assert.equal(res.headers.get('x-sycee-receipt'), null, 'headers already sent; use returned local evidence');
+    assert.equal(observed.vsr.delivery.status, 'failed');
+    assert.equal(gates.ledger().length, 1);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('an incomplete direct handler return is not evidence of delivered output', async () => {
+  const gates = makeGates();
+  const res = fakeResponse();
+  const envelope = await gates.guard(async () => undefined)(fakeRequest({ proof: 'not-complete' }), res);
+  assert.equal(envelope, null);
+  assert.equal(res.state.headers['x-sycee-receipt'], undefined);
+  assert.equal(gates.ledger().length, 0);
+});
+
+test('serialization failure and invalid native end chunk never expose success evidence', async () => {
+  for (const attachReceipt of [false, true]) {
+    const gates = makeGates({ attachReceipt });
+    const server = createServer(async (req, res) => {
+      try {
+        await gates.guard(async (_req, response) => {
+          if (req.url === '/invalid-chunk') { response.end(123); return; }
+          return { status: 200, body: { bad: 1n } };
+        })(req, res);
+      } catch {
+        res.statusCode = 500;
+        res.end('error');
+      }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      for (const path of ['/serialization', '/invalid-chunk']) {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+          headers: { 'payment-signature': 'proof-error' },
+        });
+        assert.equal(res.status, 500);
+        assert.equal(await res.text(), 'error');
+        const receipt = JSON.parse(Buffer.from(res.headers.get('x-sycee-receipt'), 'base64url').toString('utf8'));
+        assert.equal(receipt.vsr.delivery.status, 'failed');
+      }
+    } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
+test('asynchronous streaming completion exposes signed local receipt via onReceipt callback', async () => {
+  let notify;
+  const received = new Promise(resolve => { notify = resolve; });
+  const gates = makeGates({ onReceipt: notify });
+  const server = createServer(async (req, res) => {
+    const result = await gates.guard(async (_req, response) => {
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      response.write('first');
+      setImmediate(() => response.end('second'));
+    })(req, res);
+    assert.equal(result, null, 'handler did not complete when guard returned');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/late`, {
+      headers: { 'payment-signature': 'proof-late' },
+    });
+    assert.equal(await res.text(), 'firstsecond');
+    assert.equal(res.headers.get('x-sycee-receipt'), null);
+    const envelope = await received;
+    assert.equal(envelope.vsr.delivery.status, 'delivered');
+    assert.ok(envelope.signature);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });

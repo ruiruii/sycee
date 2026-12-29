@@ -96,3 +96,21 @@ test('a zero or negative ttlDays is treated as "no expiry", not "expire immediat
   await store.incr('sha256:proof', 'search.v1');
   assert.equal(client.ttlSet.has('gates:proof:sha256:proof'), false, 'a zero ttl must not be sent as an immediate expiry');
 });
+
+test('presentation counter is independent of proof and survives factory recreation atomically', async () => {
+  const client = fakeRedis();
+  const a = redisStore(client);
+  const b = redisStore(client);
+  assert.deepEqual(await Promise.all([a.nextPresentation('attempt-a'), b.nextPresentation('attempt-a')]), [1, 2]);
+  assert.equal(await b.nextPresentation('attempt-b'), 1);
+  assert.equal(client.ttlSet.has('gates:proof:presentation:attempt-a'), false);
+});
+
+test('an already-observed settled proof is not downgraded by weaker observations', async () => {
+  const store = redisStore(fakeRedis());
+  await store.incr('sha256:proof', 'search');
+  await store.recordSettlement('sha256:proof', 'settled');
+  await store.recordSettlement('sha256:proof', 'in_flight');
+  await store.recordSettlement('sha256:proof', 'absent');
+  assert.equal((await store.get('sha256:proof')).settlement, 'settled');
+});

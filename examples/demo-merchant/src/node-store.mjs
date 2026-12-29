@@ -5,7 +5,7 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { MIGRATION_SQL } from './schema.mjs';
+import { MIGRATION_SQL, PRESENTATION_MIGRATION_SQL } from './schema.mjs';
 
 /**
  * `node:sqlite` binds only anonymous `?` placeholders. A statement written for
@@ -42,7 +42,20 @@ function positionalize(sql, params) {
 export function sqliteAsD1(path) {
   const db = new DatabaseSync(path);
   db.exec(MIGRATION_SQL);
+  // Unlike the base CREATE-IF-NOT-EXISTS schema, migration 0002 adds columns.
+  // Apply exactly once and make the migration durable or rollback as a unit.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const applied = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'presentation_history'").get();
+    if (!applied) db.exec(PRESENTATION_MIGRATION_SQL);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    db.close();
+    throw err;
+  }
   return {
+    close() { db.close(); },
     prepare(sql) {
       return {
         bind(...params) {

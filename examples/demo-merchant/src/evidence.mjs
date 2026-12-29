@@ -52,7 +52,7 @@ export function presentEvidence(config, stats, meta) {
       max: stats.redeem.max,
       note: 'redeem_count counts attempts, including refused replays. It is incremented before the accept or refuse decision.',
     },
-    settlement: stats.settlement,
+    settlement: { ...stats.settlement, note: 'Counts attempt rows by observed settlement; a refused replay may reference an earlier settled proof. This is not a count of unique on-chain transactions.' },
     consumed,
     traffic: {
       self_test: stats.traffic.self_test,
@@ -196,6 +196,8 @@ export function renderDashboard(view) {
     <div class="card"><div>in_flight</div><strong>${esc(view.settlement.in_flight)}</strong></div>
     <div class="card"><div>absent</div><strong>${esc(view.settlement.absent)}</strong></div>
   </div>
+
+  <p>${esc(view.settlement.note)}</p>
 
   <h2>Consumed</h2>
   ${consumed}

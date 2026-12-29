@@ -5,8 +5,8 @@
  * prepared-statement API (and the node:sqlite adapter in node-store.mjs,
  * which is not imported by the worker). Both keep the same stats shape.
  *
- * Nothing in this file accepts a payment payload. `proof_hash` is the only
- * payment identifier that lands in a row.
+ * Nothing in this file accepts a payment payload. `proof_hash` identifies the
+ * payment; `attempt_identity` is the hashed request identity, not raw request data.
  */
 
 import { nowISO } from '@sycee/core';
@@ -22,12 +22,39 @@ ON CONFLICT(proof_hash) DO UPDATE SET
   END
 RETURNING count, resources, first_seen`;
 
+// One DB statement reserves the ordinal before handler work, so overlapping
+// requests and independent store instances cannot both allocate ordinal 1.
+// The historical gate avoids a fabricated ordinal when legacy rows lack an
+// attempt identity. A restart leaves the existing migration marker intact.
+const PRESENTATION_SQL = `INSERT INTO presentation_counters (attempt_identity, count)
+SELECT ?1, 1 WHERE (SELECT legacy_attempt_count FROM presentation_history WHERE singleton = 1) = 0
+  AND NOT EXISTS (SELECT 1 FROM attempts WHERE attempt_identity IS NULL OR presentation IS NULL)
+ON CONFLICT(attempt_identity) DO UPDATE SET count = presentation_counters.count + 1
+RETURNING count`;
+
+function checkAttemptIdentity(attemptId) {
+  if (typeof attemptId !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(attemptId)) {
+    throw new TypeError('nextPresentation requires a hashed attempt identity');
+  }
+}
+
+function checkedOrdinal(count) {
+  const n = Number(count);
+  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('presentation ordinal out of range');
+  return n;
+}
+
+function settlementObservation(settlement) {
+  return settlement === 'settled' || settlement === 'absent' || settlement === 'in_flight';
+}
+
 /**
  * @returns {Store}
  */
 export function memoryStore() {
   /** @type {Map<string, {count: number, resources: string[], firstSeen: string}>} */
   const redemptions = new Map();
+  const presentations = new Map();
   /** @type {any[]} */
   const attempts = [];
   /** @type {Map<string, any>} */
@@ -37,6 +64,15 @@ export function memoryStore() {
 
   return {
     kind: 'memory',
+    async nextPresentation(attemptId) {
+      checkAttemptIdentity(attemptId);
+      if (attempts.some((row) => row.attempt_identity == null || row.presentation == null)) {
+        throw Object.assign(new Error('presentation_history_unavailable'), { code: 'presentation_history_unavailable' });
+      }
+      const count = checkedOrdinal((presentations.get(attemptId) ?? 0) + 1);
+      presentations.set(attemptId, count);
+      return count;
+    },
     async incr(proofHash, resourceId) {
       let rec = redemptions.get(proofHash);
       if (!rec) {
@@ -58,11 +94,20 @@ export function memoryStore() {
       };
     },
     async addAttempt(row) {
+      if (row.attempt_identity != null && row.presentation != null) {
+        checkAttemptIdentity(row.attempt_identity);
+        checkedOrdinal(row.presentation);
+        if (attempts.some((prior) => prior.attempt_identity === row.attempt_identity && prior.presentation === row.presentation)) {
+          throw new Error('duplicate attempt presentation');
+        }
+      }
       attempts.push({ id: attempts.length + 1, ...row });
     },
     async recordSettlement(proofHash, settlement) {
       const rec = redemptions.get(proofHash);
-      if (rec) rec.settlement = settlement;
+      // A later rejected/replayed request is not evidence that the proof's
+      // already confirmed settlement disappeared. Unknown is not an observation.
+      if (rec && rec.settlement !== 'settled' && settlementObservation(settlement)) rec.settlement = settlement;
     },
     async merchantReceipt(proofHash) {
       for (let i = attempts.length - 1; i >= 0; i--) {
@@ -129,6 +174,20 @@ export function memoryStore() {
 export function d1Store(db) {
   return {
     kind: 'd1',
+    async nextPresentation(attemptId) {
+      checkAttemptIdentity(attemptId);
+      try {
+        const row = await first(db, PRESENTATION_SQL, attemptId);
+        if (!row) {
+          const err = new Error('presentation_history_unavailable');
+          err.code = 'presentation_history_unavailable';
+          throw err;
+        }
+        return checkedOrdinal(row.count);
+      } catch (err) {
+        throw annotateDb(err);
+      }
+    },
     async incr(proofHash, resourceId) {
       try {
         const row = await first(db, INCR_SQL, proofHash, resourceId ?? '', nowISO());
@@ -145,8 +204,8 @@ export function d1Store(db) {
       try {
         const row = await first(db, 'SELECT count, resources, first_seen FROM redemptions WHERE proof_hash = ?1', proofHash);
         if (!row) return null;
-        // The settlement column arrives with migration 0002. On a database that
-        // predates it the read still answers, with nothing known about settlement.
+        // On a historical database without the settlement column, the read
+        // still answers, with nothing known about settlement.
         const recorded = await first(
           db,
           'SELECT settlement FROM redemptions WHERE proof_hash = ?1',
@@ -163,8 +222,10 @@ export function d1Store(db) {
       }
     },
     async recordSettlement(proofHash, settlement) {
+      if (!settlementObservation(settlement)) return;
       try {
-        await run(db, 'UPDATE redemptions SET settlement = ?1 WHERE proof_hash = ?2', settlement, proofHash);
+        // Keep known settled facts atomically across workers; no read/modify/write race.
+        await run(db, `UPDATE redemptions SET settlement = CASE WHEN settlement = 'settled' THEN 'settled' ELSE ?1 END WHERE proof_hash = ?2`, settlement, proofHash);
       } catch (err) {
         if (/no such column/i.test(String(err && err.message))) return;
         throw annotateDb(err);
@@ -174,8 +235,8 @@ export function d1Store(db) {
       try {
         await run(
           db,
-          `INSERT INTO attempts (proof_hash, redeem_count, decision, reason, settlement, delivery, traffic, at, receipt_json, trade_no)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+          `INSERT INTO attempts (proof_hash, redeem_count, decision, reason, settlement, delivery, traffic, at, receipt_json, trade_no, attempt_identity, presentation)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
           row.proof_hash,
           row.redeem_count,
           row.decision,
@@ -186,6 +247,8 @@ export function d1Store(db) {
           row.at,
           row.receipt ? JSON.stringify(row.receipt) : null,
           row.trade_no ?? null,
+          row.attempt_identity ?? null,
+          row.presentation ?? null,
         );
       } catch (err) {
         throw annotateDb(err);
@@ -353,7 +416,7 @@ export function d1Store(db) {
           redemptions: await all(db, 'SELECT proof_hash, count, resources, first_seen FROM redemptions'),
           attempts: await all(
             db,
-            'SELECT id, proof_hash, redeem_count, decision, reason, settlement, delivery, traffic, at, receipt_json, trade_no FROM attempts',
+            'SELECT id, proof_hash, redeem_count, decision, reason, settlement, delivery, traffic, at, receipt_json, trade_no, attempt_identity, presentation FROM attempts',
           ),
           agent_receipts: await all(
             db,
